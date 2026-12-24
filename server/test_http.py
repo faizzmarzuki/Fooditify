@@ -68,6 +68,11 @@ class HTTP(unittest.TestCase):
                     send('orders', buyer, dict(id=oid, shop='pizza', qty={'pizza': 1}, picks={'pizza': dict(dish='pizza', size='10-inch')}, pickup=False, total=2400,
                                                note='', promo='', phone='0123456789', name='Test', address='Unit 77, KL'))
                     made = send('rider', api.ADMIN, dict(name='Aina'))[0]
+                    send('papers', made['token'], dict(phone='0112223333'))
+                    for doc in api.PAPERS['rider']:
+                        send('papers', made['token'], dict(doc=doc, until=api.today().isoformat(),
+                                                           photo=base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()))
+                        send('papers', api.ADMIN, dict(rider=made['rider'], doc=doc, ok=True))
                     send('shift', made['token'], dict(online=True))
                     with mock.patch.object(api, 'HOLD', 3):
                         waits = [pool.submit(send, path, key, None, send(path, key)[1]) for path, key in

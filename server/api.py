@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -22,6 +23,11 @@ HOLD = 25
 TRIES = 5
 changed = threading.Condition()
 changes = 0
+# Pay in sen: a base that covers the first metres, then so much for each further km. Nobody is offered more than `far` km.
+RATES = dict(rider=dict(base=500, free=2, km=80, far=12), walker=dict(base=400, free=.5, km=150, far=1.5))
+# What each must have approved before going online, and whether it runs out.
+PAPERS = dict(rider=dict(ic=False, selfie=False, licence=True, roadtax=True, insurance=True),
+              walker=dict(ic=False, selfie=False))
 STEPS = ['Received', 'Preparing', 'Ready', 'On the way', 'Completed']
 
 
@@ -46,6 +52,13 @@ def initialize():
         (id TEXT PRIMARY KEY, data TEXT, key TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS photos
         (id TEXT PRIMARY KEY, data BLOB);
+        CREATE TABLE IF NOT EXISTS papers
+        (rider TEXT, doc TEXT, data BLOB, PRIMARY KEY(rider, doc));
+        CREATE TABLE IF NOT EXISTS chat
+        (id TEXT PRIMARY KEY, oid TEXT, data TEXT);
+        CREATE INDEX IF NOT EXISTS talk ON chat(oid);
+        CREATE TABLE IF NOT EXISTS reports
+        (id INTEGER PRIMARY KEY, data TEXT);
         """)
         for sid, shop in SHOPS.items():
             db.execute('INSERT OR IGNORE INTO shops VALUES(?,?,?)',
@@ -65,6 +78,36 @@ def words(shop, dish, did):
     require(len(detail) <= 200, 'Keep the description under 200 letters')
     require(all(i['name'].lower() != name.lower() for i in shop['items'] if i['id'] != did), f'{name} is already on your menu')
     return dict(name=name, detail=detail)
+
+
+def spot(place):
+    require(isinstance(place, list) and len(place) == 2 and all(type(n) in (int, float) for n in place)
+            and abs(place[0]) <= 90 and abs(place[1]) <= 180, 'Invalid location')
+    return place
+
+
+def distance(a, b):
+    """Road km between two places."""
+    # shortcut: straight line plus 30% for roads, use a routing service before paying real riders
+    (y1, x1), (y2, x2) = ([math.radians(n) for n in p] for p in (a, b))
+    h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
+    return round(6371 * 2 * math.asin(math.sqrt(h)) * 1.3, 1)
+
+
+def pay(kind, km):
+    rate = RATES[kind]
+    return rate['base'] + math.ceil(round(rate['km'] * max(0, km - rate['free']), 6))
+
+
+def missing(me):
+    """Documents that still stop someone from working."""
+    papers = me.get('papers', {})
+    return [d for d, dated in PAPERS[me.get('kind', 'rider')].items()
+            if papers.get(d, {}).get('state') != 'ok' or dated and papers[d]['until'] < today().isoformat()]
+
+
+def person(me):
+    return dict(me, kind=me.get('kind', 'rider'), missing=missing(me))
 
 
 def picture(data):
@@ -224,7 +267,15 @@ def checkout(body, shop):
     if body['pickup']:
         fields['address'] = shop['area']
     require(len(fields['address']) >= 5, 'Enter your full delivery address')
-    return dict(fields, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
+    place = {}
+    if not body['pickup']:
+        home = SHOPS[shop['id']]
+        place['from'] = [home['lat'], home['lng']]
+        if body.get('to'):  # Null when the phone could not place the address.
+            km = distance(place['from'], spot(body['to']))
+            require(km <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
+            place.update(to=body['to'], km=km)
+    return dict(fields, **place, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
                 promo=body['promo'], total=total, status='Received', rating=0,
                 picks=picks, lines=list(lines),
                 summary=', '.join(f"{l['qty']} × {l['name']}" + (f" ({', '.join(l['chosen'])})" if l['chosen'] else '')
@@ -232,17 +283,18 @@ def checkout(body, shop):
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
 
-def sales(db, sid):
+def tally(db, whose, who):
     """Completed orders for each day of this week, from Monday to today. An order counts on the Malaysian day it was placed."""
     monday = now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now().weekday())
-    days = [dict(orders=0, total=0) for _ in range(now().weekday() + 1)]
-    for row in db.execute("SELECT data FROM orders WHERE shop=? AND json_extract(data,'$.status')='Completed'"
+    days = [dict(orders=0, total=0, pay=0) for _ in range(now().weekday() + 1)]
+    for row in db.execute(f"SELECT data FROM orders WHERE {whose}=? AND json_extract(data,'$.status')='Completed'"
                           " AND json_extract(data,'$.created')>=?",
-                          (sid, monday.astimezone(timezone.utc).isoformat(timespec='seconds'))):
+                          (who, monday.astimezone(timezone.utc).isoformat(timespec='seconds'))):
         order = json.loads(row[0])
         day = days[min((datetime.fromisoformat(order['created']) - monday).days, len(days) - 1)]
         day['orders'] += 1
         day['total'] += order['total']
+        day['pay'] += order.get('pay', 0)
     return days
 
 
@@ -250,6 +302,14 @@ def view(db, order, role):
     """The parts of an order this role may see."""
     seen = dict(order)
     seen.pop('tries', None)
+    # Everyone sees only the stars they gave.
+    seen['rated'] = seen.pop('stars', {}).get(role, {})
+    live = order['status'] not in ('Completed', 'Cancelled')
+    if role != 'rider':
+        seen.pop('pay', None)
+    if live:
+        seen['messages'] = db.execute('SELECT COUNT(*) FROM chat WHERE oid=?', (order['id'],)).fetchone()[0]
+        seen['shopPhone'] = json.loads(db.execute('SELECT data FROM shops WHERE id=?', (order['shop'],)).fetchone()[0]).get('phone', '')
     if role != 'staff':
         # The shop shows the code; the rider types it in to prove they are at the counter.
         seen.pop('code', None)
@@ -259,12 +319,18 @@ def view(db, order, role):
         seen.pop('lines', None)
         seen.pop('picks', None)
     if role == 'rider' and order['status'] == 'Completed':
-        for k in ('name', 'phone', 'address', 'note'):
-            seen.pop(k)
+        for k in ('name', 'phone', 'address', 'note', 'to'):
+            seen.pop(k, None)
+    if role == 'staff' and not live:
+        for k in ('phone', 'address', 'to'):
+            seen.pop(k, None)
     if role != 'rider' and order.get('rider'):
         rider = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (order['rider'],)).fetchone()[0])
-        seen['riderName'] = rider['name']
-        if order['status'] == 'On the way' and 'lat' in rider:
+        seen.update(riderName=rider['name'], riderKind=rider.get('kind', 'rider'))
+        if live:
+            seen['riderPhone'] = rider.get('phone', '')
+        # The shop also follows the rider coming to collect.
+        if (order['status'] == 'On the way' or role == 'staff' and live) and 'lat' in rider:
             seen.update(lat=rider['lat'], lng=rider['lng'])
     return seen
 
@@ -282,43 +348,106 @@ def ride(db, route, rider, body):
     """Routes for a signed-in rider."""
     me = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (rider,)).fetchone()[0])
     if route == 'GET /shift':
-        return me
+        return person(me)
+    if route == 'POST /papers':
+        if 'phone' in body:
+            require(isinstance(body['phone'], str) and re.fullmatch(r'\+?[0-9]{8,15}', body['phone']), 'Enter a phone number with 8–15 digits')
+            me['phone'] = body['phone']
+        else:
+            doc, needed = body['doc'], PAPERS[me.get('kind', 'rider')]
+            require(doc in needed, 'Unknown document')
+            paper = dict(state='waiting')
+            if needed[doc]:
+                require(isinstance(body['until'], str) and re.fullmatch(r'\d{4}-\d\d-\d\d', body['until'])
+                        and date.fromisoformat(body['until']) >= today(), 'This document has expired')
+                paper['until'] = body['until']
+            db.execute('INSERT OR REPLACE INTO papers VALUES(?,?,?)', (rider, doc, picture(body['photo'])))
+            me.setdefault('papers', {})[doc] = paper
+        db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), rider))
+        return person(me)
     if route == 'GET /orders':
         return [view(db, o, 'rider') for o in trips(db, rider)]
+    if route == 'GET /trips':
+        # The total is cash the rider collected. Pay is what they earned.
+        return tally(db, "json_extract(data,'$.rider')", rider)
     if route == 'POST /shift':
         # Without online this is only a new position. One that arrives late cannot put the rider back online.
         online = body['online'] if 'online' in body else me['online']
         require(type(online) is bool, 'Choose online or offline')
         require(online or 'online' not in body or not active(db, rider), 'Finish your delivery before going offline')
-        me = dict(id=rider, name=me['name'], online=online)
+        if online and body.get('online'):
+            require(me.get('phone'), 'Add your phone number first')
+            require(not missing(me), 'Your documents must be approved first')
+        me.update(online=online)
+        me.pop('lat', None)
+        me.pop('lng', None)
         if online and 'lat' in body:
-            place = body['lat'], body['lng']
-            require(all(type(n) in (int, float) for n in place)
-                    and abs(place[0]) <= 90 and abs(place[1]) <= 180, 'Invalid location')
+            place = spot([body['lat'], body['lng']])
             me.update(lat=place[0], lng=place[1])
         db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), rider))
-        return me
+        return person(me)
     if route == 'GET /offers':
         # No customer details until the rider accepts.
-        return [dict({k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}, photo=front(db, o['shop']))
+        return [dict({k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}, photo=front(db, o['shop']),
+                     km=o.get('km'), pay=pay(me.get('kind', 'rider'), o.get('km', 0)))
                 for o in (json.loads(r[0]) for r in db.execute('SELECT data FROM orders ORDER BY rowid'))
-                if waiting(o, rider)] if me['online'] else []
+                if waiting(o, me)] if me['online'] else []
     require(route == 'POST /accept', 'Access denied')
     row = db.execute('SELECT data FROM orders WHERE id=?', (body['id'],)).fetchone()
     require(row, 'This delivery is no longer available')
     order = json.loads(row[0])
     if order.get('rider') != rider:
         require(me['online'], 'Go online first')
-        require(waiting(order, rider), 'This delivery is no longer available')
+        require(not missing(me), 'One of your documents has expired. Send a new one.')
+        require(waiting(order, me), 'This delivery is no longer available')
         require(not active(db, rider), 'Finish your current delivery first')
-        order.update(rider=rider, code=f'{secrets.randbelow(10000):04}')
+        # Fixed now, so a later change of rates never alters a trip already accepted.
+        order.update(rider=rider, pay=pay(me.get('kind', 'rider'), order.get('km', 0)), code=f'{secrets.randbelow(10000):04}')
         db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), order['id']))
     return view(db, order, 'rider')
 
 
-def waiting(order, rider):
-    return (not order['pickup'] and not order.get('rider') and order['status'] in ('Preparing', 'Ready')
-            and order.get('tries', {}).get(rider, 0) < TRIES)
+def waiting(order, me):
+    # An order without a map position could be any distance, so walkers never get it.
+    near = order.get('km', 0 if me.get('kind', 'rider') == 'rider' else 99) <= RATES[me.get('kind', 'rider')]['far']
+    return (near and not order['pickup'] and not order.get('rider') and order['status'] in ('Preparing', 'Ready')
+            and order.get('tries', {}).get(me['id'], 0) < TRIES)
+
+
+def together(db, route, part, order, body):
+    """Chat, stars and reports between the customer, shop and rider of one order."""
+    oid, live = order['id'], order['status'] not in ('Completed', 'Cancelled')
+    if route.startswith('GET /chat/'):
+        # It closes for everyone when the order ends. An admin can still read it to settle a report.
+        return [json.loads(r[0]) for r in db.execute('SELECT data FROM chat WHERE oid=? ORDER BY rowid', (oid,))] \
+            if live or part == 'admin' else []
+    require(part != 'admin', 'Access denied')
+    if route == 'POST /chat':
+        require(live, 'This order has ended, so its chat is closed')
+        text = body['text'].strip() if isinstance(body['text'], str) else ''
+        require(1 <= len(text) <= 500, 'Write a message of up to 500 letters')
+        require(re.fullmatch('[a-fA-F0-9-]{36}', body['message']), 'Invalid message')
+        require(db.execute('SELECT COUNT(*) FROM chat WHERE oid=?', (oid,)).fetchone()[0] < 300, 'This chat is full. Call instead.')
+        # The app picks the id, so a retry after a lost reply sends it once.
+        db.execute('INSERT OR IGNORE INTO chat VALUES(?,?,?)', (body['message'], oid, json.dumps(
+            dict(id=body['message'], who=part, text=text, at=int(time.time())))))
+        return {}
+    who = body['who']
+    require(who in ('buyer', 'staff', 'rider') and who != part and (who != 'rider' or order.get('rider')), 'Choose who this is about')
+    if route == 'POST /rate':
+        require(order['status'] == 'Completed' and type(body['stars']) is int and 1 <= body['stars'] <= 5, 'Rating unavailable')
+        order.setdefault('stars', {}).setdefault(part, {})[who] = body['stars']
+        if (part, who) == ('buyer', 'staff'):
+            order['rating'] = body['stars']
+        db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), oid))
+        return view(db, order, part)
+    text = body['text'].strip() if isinstance(body['text'], str) else ''
+    require(1 <= len(text) <= 500, 'Say what happened, in up to 500 letters')
+    require(db.execute("SELECT COUNT(*) FROM reports WHERE json_extract(data,'$.order')=? AND json_extract(data,'$.by')=?",
+                       (oid, part)).fetchone()[0] < 5, 'We already have your reports about this order')
+    db.execute('INSERT INTO reports(data) VALUES(?)', (json.dumps(dict(
+        order=oid, by=part, about=who, rider=order.get('rider', ''), shop=order['shop'], text=text, at=int(time.time()))),))
+    return {}
 
 
 def handle(db, route, key, body):
@@ -336,6 +465,15 @@ def handle(db, route, key, body):
     found = db.execute('SELECT id FROM riders WHERE key=?', (owner,)).fetchone()
     rider = found[0] if found else ''
     role = 'staff' if staff else 'rider' if rider else 'buyer'
+    if route.startswith('GET /chat/') or route in ('POST /chat', 'POST /rate', 'POST /report'):
+        oid = route[10:] if route.startswith('GET ') else body['id']
+        row = db.execute('SELECT owner,shop,data FROM orders WHERE id=?', (oid,)).fetchone()
+        require(row, 'Access denied')
+        order = json.loads(row[2])
+        part = 'admin' if admin else 'staff' if seller == (row[1],) else 'rider' if rider and order.get('rider') == rider \
+            else 'buyer' if row[0] == owner else ''
+        require(part, 'Access denied')
+        return together(db, route, part, order, body)
     if rider and route != 'POST /update' and route != 'POST /release':
         return ride(db, route, rider, body)
     if route == 'GET /staff':
@@ -343,7 +481,24 @@ def handle(db, route, key, body):
         return dict(admin=admin, shop='' if admin else seller[0])
     if route == 'GET /sales':
         require(seller, 'Access denied')
-        return sales(db, seller[0])
+        return [dict(orders=d['orders'], total=d['total']) for d in tally(db, 'shop', seller[0])]
+    if route in ('GET /riders', 'GET /reports') or route.startswith('GET /paper/') or route == 'POST /papers':
+        require(admin, 'Access denied')
+        if route == 'GET /riders':
+            return [person(json.loads(r[0])) for r in db.execute('SELECT data FROM riders ORDER BY rowid')]
+        if route == 'GET /reports':
+            return [json.loads(r[0]) for r in db.execute('SELECT data FROM reports ORDER BY id DESC')]
+        if route == 'POST /papers':
+            me = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (body['rider'],)).fetchone()[0])
+            paper = me.get('papers', {}).get(body['doc'])
+            require(paper and paper['state'] == 'waiting', 'Nothing to check. Refresh.')
+            require(type(body['ok']) is bool, 'Choose approve or refuse')
+            paper['state'] = 'ok' if body['ok'] else 'refused'
+            db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), me['id']))
+            return person(me)
+        row = db.execute('SELECT data FROM papers WHERE rider=? AND doc=?', tuple(route[11:].split('/', 1))).fetchone()
+        require(row, 'No document')
+        return dict(photo=base64.b64encode(row[0]).decode())
     if route == 'GET /orders':
         clause, args = ('', ()) if admin else (
             (' WHERE shop=?', seller) if seller else (' WHERE owner=?', (owner,)))
@@ -359,7 +514,9 @@ def handle(db, route, key, body):
             return dict(rider=body['rider'], token=token)
         require(isinstance(body['name'], str) and 1 <= len(body['name'].strip()) <= 60, 'Enter the rider name')
         rid = secrets.token_hex(8)
-        me = dict(id=rid, name=body['name'].strip(), online=False)
+        kind = body.get('kind', 'rider')
+        require(kind in RATES, 'Choose rider or walker')
+        me = dict(id=rid, name=body['name'].strip(), online=False, kind=kind)
         db.execute('INSERT INTO riders VALUES(?,?,?)', (rid, json.dumps(me), digest(token)))
         return dict(rider=rid, token=token)
     if route == 'POST /assign':
@@ -422,6 +579,9 @@ def handle(db, route, key, body):
                     del shop['claim']
                 else:
                     claim['refused'] = True
+            elif 'phone' in body:
+                require(isinstance(body['phone'], str) and re.fullmatch(r'\+?[0-9]{8,15}', body['phone']), 'Enter a phone number with 8–15 digits')
+                shop['phone'] = body['phone']
             elif 'hours' in body:
                 shop['hours'] = body['hours'] and week(body['hours'])
             else:
@@ -437,7 +597,7 @@ def handle(db, route, key, body):
             return view(db, json.loads(old[1]), role)
         order = checkout(body, shop)
         db.execute('INSERT INTO orders VALUES(?,?,?,?,?)', (oid, owner, sid, json.dumps(order), req))
-        return order
+        return view(db, order, role)
     require(route in ('POST /update', 'POST /release'), 'Unknown route')
     row = db.execute('SELECT owner,shop,data FROM orders WHERE id=?', (body['id'],)).fetchone()
     require(row, 'Access denied')
@@ -449,7 +609,8 @@ def handle(db, route, key, body):
     if route == 'POST /release':
         # Riders can hand a trip back before pickup. After that only an admin can.
         require(carrier and stage != 'Completed' and (admin or mine and stage != 'On the way'), 'Access denied')
-        del order['rider'], order['code']
+        for k in ('rider', 'code', 'pay'):
+            order.pop(k, None)
         if admin:
             order.get('tries', {}).pop(carrier, None)
     elif 'rating' in body:
@@ -519,7 +680,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, row[0], 'image/jpeg', cache='public, max-age=31536000, immutable') if row \
                     else self.reply(404, b'{"error":"No photo"}')
             size = int(self.headers.get('Content-Length', 0))
-            require(0 <= size <= (700000 if self.path == '/menu' else 16384), 'Invalid request size')
+            require(0 <= size <= (700000 if self.path in ('/menu', '/papers') else 16384), 'Invalid request size')
             body = json.loads(self.rfile.read(size)) if size else {}
             require(isinstance(body, dict), 'Expected object')
             key = self.headers.get('Authorization', '').removeprefix('Bearer ')

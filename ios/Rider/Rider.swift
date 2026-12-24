@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 @main struct RiderApp: App {
     var body: some Scene {
@@ -14,10 +15,13 @@ struct Rider: View {
     init(store: Store? = nil) { _m = StateObject(wrappedValue:store ?? Store()) }
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var cash = false
+    /// An order or a delivery always comes first.
+    private var busy: Bool { m.key.isEmpty || !m.open.isEmpty || m.trip != nil || m.delivered != nil }
     private var screen: String {
         if m.key.isEmpty { return "key" }
         if m.delivered != nil { return "done" }
-        guard let trip = m.trip else { return "home" }
+        guard let trip = m.trip else { return m.shift?.cleared == false && !m.online ? "papers" : cash && !busy ? "cash" : "home" }
         return trip.carrying ? "deliver" : "collect"
     }
     var body: some View {
@@ -29,10 +33,12 @@ struct Rider: View {
             ZStack {
                 Group {
                     if m.key.isEmpty { SignIn(m:m) }
-                    else if let done = m.delivered { Delivered(total:done.total) { m.delivered=nil } }
+                    else if let done = m.delivered { Delivered(m:m,t:done) { m.delivered=nil } }
                     else if let trip = m.trip {
                         if trip.carrying { Deliver(m:m,t:trip) } else { Collect(m:m,t:trip) }
-                    } else { Home(m:m) }
+                    } else if screen == "papers" { Papers(m:m) }
+                    else if screen == "cash" { Trips(m:m) { cash = false } }
+                    else { Home(m:m) { cash = true } }
                 }
                 .id(screen)
                 .transition(calm ? .opacity : .asymmetric(insertion:.move(edge:.trailing).combined(with:.opacity),removal:.opacity))
@@ -40,6 +46,7 @@ struct Rider: View {
             .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:screen)
         }
         .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
+        .onChange(of:busy) { _,now in if now { cash = false } }
         .onChange(of:phase,initial:true) { _,now in m.show(now != .background) }
         #if os(iOS)
         // Without a location offers only arrive while the app is open, so the screen stays on.
@@ -125,8 +132,95 @@ private struct SignIn: View {
     }
 }
 
+private struct Party: View {
+    @ObservedObject var m: Store
+    let t: Trip
+    var body: some View {
+        Together(api:m.api,id:t.id,me:"rider",status:t.status,people:[Person(who:"buyer",name:t.name ?? "the customer",phone:t.phone ?? ""),
+            Person(who:"staff",name:m.shop(t.shop)?.name ?? t.shop,phone:t.shopPhone ?? "")],rated:t.rated ?? [:],messages:t.messages ?? 0)
+    }
+}
+private let papers = [("ic","MyKad"),("selfie","Photo of your face"),("licence","Driving licence"),("roadtax","Road tax"),("insurance","Insurance cover note")]
+/// Everything a rider or walker must send before going online.
+private struct Papers: View {
+    @ObservedObject var m: Store
+    @State private var phone = ""
+    var body: some View {
+        let me = m.shift
+        Page {
+            Title(title:"Get ready to deliver",detail:"Foodify checks these before you can go online as a \(me?.kind ?? "rider").")
+            VStack(alignment:.leading,spacing:8) {
+                Text("Phone number").font(.title3.bold())
+                Text("Customers and shops can call it during a delivery.").foregroundStyle(Color.muted)
+                TextField("Phone number",text:$phone)
+                #if os(iOS)
+                    .keyboardType(.phonePad)
+                #endif
+                    .modifier(Entry())
+                if phone != me?.phone ?? "" { Big(label:"Save number",enabled:!m.busy) { m.phone(phone) } }
+            }.frame(maxWidth:.infinity,alignment:.leading).panel()
+            ForEach(papers.filter { me?.kind != "walker" || ["ic","selfie"].contains($0.0) },id:\.0) { doc,name in
+                Document(m:m,doc:doc,name:name,paper:me?.papers?[doc],missing:me?.missing.contains(doc) == true)
+            }
+        } controls: {
+            Problem(error:m.error,fails:m.fails)
+            Button("Sign out") { m.signOut() }.foregroundStyle(Color.muted).frame(minHeight:48).disabled(m.busy)
+        }.onChange(of:me?.phone,initial:true) { phone = me?.phone ?? "" }
+    }
+}
+private struct Document: View {
+    @ObservedObject var m: Store
+    let doc, name: String
+    let paper: Paper?
+    let missing: Bool
+    @State private var pick: PhotosPickerItem?
+    @State private var until = Date.now
+    private var dated: Bool { ["licence","roadtax","insurance"].contains(doc) }
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(name).font(.title3.bold())
+            if !missing { Text("✓ Approved"+(paper?.until.map { " until "+$0 } ?? "")).bold().foregroundStyle(Color.pandan) }
+            else if paper?.state == "waiting" { Text("Waiting for Foodify to check it").bold().foregroundStyle(Color.muted) }
+            else {
+                if let paper { Text(paper.state == "ok" ? "Expired. Send a new one." : "Not accepted. Send a clearer or newer photo.").bold().foregroundStyle(Color.sambal) }
+                else { Text("Not sent yet").foregroundStyle(Color.muted) }
+                // The date goes with the photo, so it is chosen first.
+                if dated { DatePicker("Expires on",selection:$until,in:Date.now...,displayedComponents:.date) }
+                PhotosPicker(selection:$pick,matching:.images) {
+                    Text("Choose a photo").fontWeight(.semibold).frame(maxWidth:.infinity,minHeight:52)
+                        .overlay { Capsule().stroke(Color.muted,lineWidth:1) }.contentShape(Rectangle())
+                }.buttonStyle(Press()).disabled(m.busy)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .task(id:pick) {
+            guard let chosen = pick else { return }
+            m.paper(doc,try? await chosen.loadTransferable(type:Data.self),until:dated ? until.formatted(Certificate.plain) : nil)
+            pick = nil
+        }
+    }
+}
+private struct Trips: View {
+    @ObservedObject var m: Store
+    let back: () -> Void
+    var body: some View {
+        Page {
+            Title(title:"Trips and pay",detail:"What you earned from deliveries.")
+            if let week = m.week, let today = week.last, week.contains(where:{ $0.orders > 0 }) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Cash you collected from customers").bold()
+                    Text("Today "+rm(today.total)+"  ·  This week "+rm(week.map(\.total).reduce(0,+)))
+                    Text("This is separate from your pay.").foregroundStyle(Color.muted)
+                }.frame(maxWidth:.infinity,alignment:.leading).panel()
+            }
+            Takings(week:m.week?.map { DayTotal(orders:$0.orders,total:$0.pay ?? 0) },offline:m.offline,unit:"trip",art:"rider-earnings",hint:"A trip counts once you deliver it.")
+        } controls: { Quiet(label:"Back",tap:back) }
+        .task { while !Task.isCancelled { await m.count(); try? await Task.sleep(for:.seconds(60)) } }
+    }
+}
 private struct Home: View {
     @ObservedObject var m: Store
+    let cash: () -> Void
     private var online: Bool { m.online }
     @Environment(\.openURL) private var open
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -163,11 +257,13 @@ private struct Home: View {
                 } else if online {
                     VStack(spacing:10) {
                         if m.skipped > 0 { Quiet(label:"Show \(m.skipped) passed "+(m.skipped == 1 ? "order" : "orders")) { m.review() } }
+                        Quiet(label:"Trips and pay",tap:cash)
                         Quiet(label:"Go offline") { m.online(false) }
                     }.transition(.opacity)
                 } else {
-                    VStack(spacing:4) {
+                    VStack(spacing:10) {
                         Slide(label:"Slide to go online",busy:m.busy) { m.online(true) }
+                        Quiet(label:"Trips and pay",tap:cash)
                         Button("Sign out") { m.signOut() }.foregroundStyle(Color.muted).frame(minHeight:48).disabled(m.busy)
                     }.transition(.opacity)
                 }
@@ -178,12 +274,16 @@ private struct Home: View {
         .sensoryFeedback(trigger:offer?.id) { _,new in new == nil ? nil : .impact(weight:.heavy) }
     }
     private var privacy: some View {
-        Text("Your location is shared while you’re online, even in other apps. A customer sees it only while you carry their food.")
+        Text("Your location is shared while you’re online, even in other apps. The shop sees it once you accept an order, and the customer only while you carry their food.")
             .font(.subheadline).foregroundStyle(Color.muted)
     }
     private func card(_ o: Offer) -> some View {
         VStack(alignment:.leading,spacing:12) {
             Place(photo:o.photo ?? o.shop,name:m.shop(o.shop)?.name ?? o.shop,detail:m.shop(o.shop)?.area ?? "")
+            HStack(alignment:.firstTextBaseline,spacing:8) {
+                Text(rm(o.pay)).font(.system(.title,weight:.heavy))
+                Text("you earn"+(o.km.map { "  ·  \($0.formatted()) km" } ?? "")).foregroundStyle(Color.muted)
+            }.accessibilityElement(children:.combine)
             Text(o.summary)
             Text(o.status == "Ready" ? "Packed and ready" : "Still cooking").bold().foregroundStyle(Color.pandan)
             Slide(label:"Slide to accept",busy:m.busy) { m.accept(o) }
@@ -255,6 +355,8 @@ private struct Collect: View {
                 Text("Then deliver to").foregroundStyle(Color.muted)
                 Text(t.address ?? "").bold()
             }.frame(maxWidth:.infinity,alignment:.leading).panel()
+            if t.from != nil { RouteMap(shop:t.from,home:t.to,own:true) }
+            Party(m:m,t:t).panel()
             Button("Hand this order back") { ask=true }.foregroundStyle(Color.sambal).frame(minHeight:48).disabled(m.busy)
         } controls: {
             Problem(error:m.error,fails:m.fails)
@@ -276,13 +378,11 @@ private struct Deliver: View {
     var body: some View {
         Page {
             Title(title:"Deliver to "+(t.name ?? ""),detail:t.address ?? "")
-            Ride().frame(height:220)
+            if t.to != nil { RouteMap(shop:t.from,home:t.to,own:true) } else { Ride().frame(height:220) }
             HStack(spacing:10) {
                 Quiet(label:"Directions") { open(directions(t.address ?? "")) }
-                Quiet(label:"Call") {
-                    open(URL(string:"tel:"+(t.phone ?? ""))!) { if !$0 { m.error="This device can’t make calls." } }
-                }
             }
+            Party(m:m,t:t).panel()
             VStack(alignment:.leading,spacing:4) {
                 Text("Collect in cash").foregroundStyle(Color.muted)
                 Text(rm(t.total)).font(.system(.largeTitle,weight:.heavy))
@@ -305,7 +405,9 @@ private struct Cash: View, Animatable {
     var body: some View { Text(rm(Int(animatableData.rounded()))).monospacedDigit() }
 }
 private struct Delivered: View {
-    let total: Int
+    let m: Store
+    let t: Trip
+    private var total: Int { t.total }
     let next: () -> Void
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -318,7 +420,9 @@ private struct Delivered: View {
                 Text("Cash you collected").foregroundStyle(Color.muted)
                 Cash(animatableData:shown || calm ? Double(total) : 0).font(.system(size:36,weight:.heavy))
                     .animation(.easeOut(duration:0.9),value:shown).accessibilityLabel(rm(total))
+                Text("You earned "+rm(t.pay ?? 0)).font(.title3.bold())
             }.frame(maxWidth:.infinity,alignment:.leading).panel()
+            Party(m:m,t:t).panel()
         } controls: {
             Big(label:"Find the next order",tap:next)
         }

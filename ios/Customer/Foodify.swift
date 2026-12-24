@@ -448,7 +448,8 @@ struct Content: View {
             Button("Cancel order",role:.destructive) { Task { await m.send(["id":o.id,"status":"Cancelled"]) } }
                 .foregroundStyle(Color.sambal).frame(minHeight:44)
         }
-        if o.status == "Completed" {
+        // The order's own page has stars for everyone.
+        if o.status == "Completed" && m.tracking == nil {
             HStack { ForEach(1...5,id:\.self) { n in
                 Button(n <= o.rating ? "★" : "☆") { Task { await m.send(["id":o.id,"rating":n]) } }
                     .font(.title).foregroundStyle(Color.sambal).buttonStyle(Press()).accessibilityLabel("\(n) stars")

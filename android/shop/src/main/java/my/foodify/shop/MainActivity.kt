@@ -191,9 +191,9 @@ private val names=listOf("New","Cooking","Ready")
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
         // Bring a new dish into view.
-        val at=dishes.indexOfFirst { it.id==m.saved }+4 // After the button, the shop photo, the hours and the certificate.
+        val at=dishes.indexOfFirst { it.id==m.saved }+5 // After the button, the shop photo, the phone, the hours and the certificate.
         withFrameNanos {}
-        if(at>3 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
+        if(at>4 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
         delay(2500);m.saved=null
     }
     LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
@@ -206,6 +206,7 @@ private val names=listOf("New","Cooking","Ready")
             Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
         } }
         item("cover",{GridItemSpan(maxLineSpan)}){ Cover(m) }
+        item("phone",{GridItemSpan(maxLineSpan)}){ Phone(m) }
         item("hours",{GridItemSpan(maxLineSpan)}){ Hours(m) }
         item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
         if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
@@ -232,7 +233,7 @@ private val names=listOf("New","Cooking","Ready")
                         else d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) "EEEE, d MMM" else "EEEE, d MMM yyyy",java.util.Locale.ENGLISH)),
                         Modifier.padding(top=8.dp).semantics { heading() },fontSize=20.sp,fontWeight=FontWeight.Bold)
                 }
-                items(list,{it.id}){ t-> Box(Modifier.animateItem()){ Slip(t,{ Text(clock(t.placed),color=palette.muted) }){
+                items(list,{it.id}){ t-> Box(Modifier.animateItem()){ Slip(m,t,{ Text(clock(t.placed),color=palette.muted) }){
                     if(t.status=="Completed") Text("✓ Completed  ·  "+rm(t.total),color=palette.pandan,fontWeight=FontWeight.Bold)
                     else Text(if(t.reason!=null) "✕ Declined  ·  "+t.reason else "✕ Cancelled",color=palette.sambal,fontWeight=FontWeight.Bold)
                     t.riderName?.let { Text("Delivered by $it",color=palette.muted) }
@@ -243,42 +244,13 @@ private val names=listOf("New","Cooking","Ready")
         Quiet("Back to menu",Modifier.fillMaxWidth().padding(18.dp,0.dp,18.dp,14.dp),back)
     }
 }
-private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"
 @Composable private fun Sales(m:Store,back:()->Unit){
     BackHandler(onBack=back)
     // A finished order leaves the board, so count again then, and each minute so the day can change.
     LaunchedEffect(m.tickets){ while(true){ m.count();delay(60000) } }
     Page({ Quiet("Back to menu",Modifier.fillMaxWidth(),back) }){
         Title("Sales","What customers paid for completed orders, including delivery.")
-        val week=m.sales
-        if(week==null){
-            if(m.offline) Notice(R.drawable.no_connection,"No connection","Your sales will show when you’re back online.")
-            else Text("Adding up your sales…",color=palette.muted)
-        } else {
-            Panel { Column(Modifier.semantics(mergeDescendants=true){}){
-                Text("Today",fontSize=19.sp,fontWeight=FontWeight.Bold)
-                Text(rm(week.last().total),fontSize=40.sp,fontWeight=FontWeight.ExtraBold,lineHeight=46.sp)
-                Text(orders(week.last().orders),color=palette.muted)
-            } }
-            if(week.all { it.orders==0 }) Notice(R.drawable.sales_empty,"No sales yet this week","An order counts once it’s handed over.")
-            else Panel {
-                Column(Modifier.semantics(mergeDescendants=true){}){
-                    Text("This week",fontSize=19.sp,fontWeight=FontWeight.Bold)
-                    Text(rm(week.sumOf { it.total })+"  ·  "+orders(week.sumOf { it.orders }),fontSize=17.sp)
-                }
-                val most=week.maxOf { it.total }.coerceAtLeast(1)
-                week.forEachIndexed { n,d-> Column(Modifier.fillMaxWidth().semantics(mergeDescendants=true){},verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    var grown by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit){ grown=true }
-                    val size by animateFloatAsState(if(grown) d.total.toFloat()/most else 0f,Motion.settle(),label="day")
-                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                        Text(if(n==week.lastIndex) days[n]+", today" else days[n],Modifier.padding(end=12.dp),fontWeight=if(n==week.lastIndex) FontWeight.Bold else null)
-                        Text(if(d.orders==0) "No orders" else rm(d.total)+"  ·  "+orders(d.orders),color=if(d.orders==0) palette.muted else palette.ink)
-                    }
-                    if(d.total>0) Box(Modifier.fillMaxWidth(size.coerceIn(.01f,1f)).height(10.dp).background(Mango,RoundedCornerShape(topEnd=4.dp,bottomEnd=4.dp)))
-                } }
-            }
-        }
+        Takings(m.sales,m.offline,"order",R.drawable.sales_empty,"An order counts once it’s handed over.")
     }
 }
 @Composable private fun Saved(on:Boolean)=AnimatedVisibility(on,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
@@ -314,6 +286,16 @@ private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"
             Quiet("Change photo",tap=open)
             Saved(m.saved=="cover")
         }
+    }
+}
+@Composable private fun Phone(m:Store){
+    var text by rememberSaveable(m.shop?.phone){ mutableStateOf(m.shop?.phone.orEmpty()) }
+    Panel {
+        Text("Phone number",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
+        Text("Customers and riders can call it while they have an order with you.",color=palette.muted)
+        Entry("Phone number",text,LocalTextStyle.current,KeyboardOptions(keyboardType=KeyboardType.Phone)){ text=it }
+        if(text!=m.shop?.phone.orEmpty()) Big(if(m.busy) "Saving…" else "Save number",!m.busy){ m.phone(text.trim()) }
+        Saved(m.saved=="phone")
     }
 }
 @Composable private fun Hours(m:Store){
@@ -561,7 +543,7 @@ private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"
     }
 }
 
-@Composable private fun Slip(t:Ticket,side:@Composable ()->Unit,content:@Composable ColumnScope.()->Unit){
+@Composable private fun Slip(m:Store,t:Ticket,side:@Composable ()->Unit,content:@Composable ColumnScope.()->Unit){
     Panel {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             Column(Modifier.weight(1f)){
@@ -579,6 +561,15 @@ private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"
         } }
         if(t.note!="") Text("Note: "+t.note,Modifier.fillMaxWidth().border(1.5.dp,palette.sambal,Round).padding(12.dp),fontWeight=FontWeight.Bold)
         content()
+        if(t.lat!=null && t.lng!=null){
+            val context=LocalContext.current
+            // shortcut: opens the phone's own map app, embed a map once a map service is chosen
+            Quiet("See rider on a map",Modifier.fillMaxWidth()){
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:${t.lat},${t.lng}?q=${t.lat},${t.lng}(Rider)"))) }
+                    .onFailure { m.error="No map app is installed." }
+            }
+        }
+        Together(m.api,t.id,"staff",t.status,listOfNotNull(Person("buyer",t.name,t.phone),t.riderName?.let { Person("rider",it,t.riderPhone) }),t.rated,t.messages)
     }
 }
 private val reasons=listOf("Too busy right now","Something is sold out","Closing soon")
@@ -589,7 +580,7 @@ private val reasons=listOf("Too busy right now","Something is sold out","Closing
     val drop=remember { Animatable(if(landed) 0f else -70f) }
     LaunchedEffect(Unit){ landed=true;drop.animateTo(0f,Motion.pop()) }
     Box(Modifier.graphicsLayer { translationY=drop.value.dp.toPx() }){
-        Slip(t,{ Text("Waiting "+span(now-t.placed),color=palette.sambal,fontWeight=FontWeight.Bold) }){
+        Slip(m,t,{ Text("Waiting "+span(now-t.placed),color=palette.sambal,fontWeight=FontWeight.Bold) }){
             Text(rm(t.total)+" in cash",color=palette.muted)
             Text("Minutes until ready",Modifier.padding(top=4.dp),fontWeight=FontWeight.Bold)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -612,7 +603,7 @@ private val reasons=listOf("Too busy right now","Something is sold out","Closing
 private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Locale.US,it/60,it%60) }
 
 @Composable private fun Cooking(m:Store,t:Ticket,now:Long){
-    Slip(t,{ t.due?.let { Timer(it-now,t.mins*60) } }){
+    Slip(m,t,{ t.due?.let { Timer(it-now,t.mins*60) } }){
         t.riderName?.let { Text("$it is coming to collect.",color=palette.pandan,fontWeight=FontWeight.Bold) }
         Big("Packed and ready",!m.busy){ m.advance(t,"Ready") }
     }
@@ -640,9 +631,8 @@ private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Loc
 }
 
 @Composable private fun Ready(m:Store,t:Ticket){
-    val context=LocalContext.current
     var ask by remember { mutableStateOf(false) }
-    Slip(t,{}){
+    Slip(m,t,{}){
         when {
             t.pickup -> {
                 Text("Check the order number on the customer’s phone.")
@@ -651,9 +641,6 @@ private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Loc
             t.status=="On the way" -> {
                 Text("You’re delivering this one",color=palette.pandan,fontWeight=FontWeight.Bold)
                 Text(t.address)
-                Quiet("Call ${t.name}",Modifier.fillMaxWidth()){
-                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+t.phone))) }.onFailure { m.error="This device can’t make calls." }
-                }
                 Big("Delivered · take ${rm(t.total)}",!m.busy){ m.advance(t,"Completed") }
             }
             t.code!=null -> {

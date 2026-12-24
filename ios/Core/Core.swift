@@ -52,9 +52,17 @@ struct Shop: Codable, Identifiable {
     var shut: String? = nil
     /// The shop's own photo. Without one it uses the photo that ships with the app.
     var photo: String? = nil
+    var phone: String? = nil
     var art: String { photo ?? id }
     /// Why nobody can order now.
     var away: String? { closed == true ? "Paused" : shut.map { "Closed  ·  "+$0 } }
+}
+/// One day's completed orders, and what customers paid for them.
+struct DayTotal: Codable, Equatable {
+    let orders: Int
+    var total: Int
+    /// What a rider earned.
+    var pay: Int? = nil
 }
 let days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
 func clock(_ t: String) -> String {
@@ -77,7 +85,11 @@ struct Order: Codable, Identifiable {
     let total, rating: Int
     let pickup: Bool
     var picks: [String:Pick]? = nil
-    var riderName: String? = nil
+    var riderName: String? = nil, riderKind: String? = nil, riderPhone: String? = nil, shopPhone: String? = nil
+    /// Stars this customer gave, by who got them, and how many chat messages there are.
+    var rated: [String:Int]? = nil, messages: Int? = nil
+    /// Where the shop and the customer's door are.
+    var from: [Double]? = nil, to: [Double]? = nil
     /// When the shop expects it to be ready, in seconds since 1970, or why the shop declined it.
     var due: Double? = nil, reason: String? = nil
     /// Where the rider is. Only sent while the order is on the way.

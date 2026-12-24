@@ -9,8 +9,9 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1
 </style>
 <header><h1><b>Foodify</b> / Restaurant desk</h1>
 <form><input type=password placeholder="Staff key" required><button>Sign in</button></form>
-<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button id="rider" hidden>Add a rider</button><button onclick="location.reload()">Sign out</button></div>
+<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button id="rider" hidden>Add a rider or walker</button><button id="team" hidden>Riders and reports</button><button onclick="location.reload()">Sign out</button></div>
 </header>
+<dialog style="max-width:720px;width:90%;border:none;border-radius:18px;color:inherit;font:inherit"></dialog>
 <div role=alert></div><main><section></section><aside></aside></main>
 <script>
 const $=s=>document.querySelector(s), picker=$('select')
@@ -30,7 +31,7 @@ $('form').onsubmit=async e=>{
  try{
  token=$('input').value.trim();role=await api('staff')
  for(const s of await api('menu'))if(role.admin||role.shop===s.id)el(picker,'option',s.name).value=s.id
- $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=$('#rider').hidden=!role.admin
+ $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=$('#rider').hidden=$('#team').hidden=!role.admin
  await refresh()
  watch()
  }catch(e){error(e)}
@@ -42,8 +43,42 @@ $('#assign').onclick=async()=>{
  }catch(e){error(e)}
 }
 $('#rider').onclick=async()=>{
- const name=prompt('Rider name')
- if(name)try{prompt('Copy this rider key now. It will only be shown once.',(await api('rider',{name})).token)}catch(e){error(e)}
+ const name=prompt('Name')
+ if(!name)return
+ const kind=confirm('Does '+name+' ride a motorcycle?\n\nOK for a rider, Cancel for someone who walks.')?'rider':'walker'
+ try{prompt('Copy this '+kind+' key now. It will only be shown once.',(await api('rider',{name,kind})).token)}catch(e){error(e)}
+}
+const papers={ic:'MyKad',selfie:'Photo of face',licence:'Driving licence',roadtax:'Road tax',insurance:'Insurance cover note'}
+$('#team').onclick=async()=>{try{await team();$('dialog').showModal()}catch(e){error(e)}}
+async function team(){
+ const [riders,reports]=await Promise.all([api('riders'),api('reports')]),box=$('dialog');box.replaceChildren()
+ el(box,'button','Close').onclick=()=>box.close()
+ el(box,'h2','Riders and walkers')
+ if(!riders.length)el(box,'p','Nobody added yet')
+ for(const r of riders){
+ el(box,'h3',r.name+' · '+(r.kind==='walker'?'Walker':'Rider'))
+ el(box,'p',(r.phone||'No phone yet')+' · '+(r.missing.length?'Can’t go online. Missing: '+r.missing.map(d=>papers[d]).join(', '):'All documents approved'))
+ for(const [doc,p] of Object.entries(r.papers||{})){
+ if(p.state!=='waiting')continue
+ const row=el(box,'p',papers[doc]+(p.until?' · expires '+p.until:'')+' ')
+ el(row,'button','View').onclick=async e=>{try{
+ const img=new Image();img.alt=papers[doc]+' of '+r.name;img.style='display:block;max-width:100%;margin:8px 0'
+ img.src='data:image/jpeg;base64,'+(await api('paper/'+r.id+'/'+doc)).photo;e.target.replaceWith(img)
+ for(const ok of [true,false])el(row,'button',ok?'Approve':'Refuse').onclick=async()=>{try{await api('papers',{rider:r.id,doc,ok})}catch(e){alert(e.message)};await team()}
+ }catch(e){alert(e.message)}}
+ }
+ }
+ el(box,'h2','Reports')
+ if(!reports.length)el(box,'p','No reports')
+ const names={buyer:'Customer',staff:'Shop',rider:'Rider'}
+ for(const x of reports){
+ const card=el(box,'article');el(card,'b',names[x.by]+' about the '+names[x.about].toLowerCase());el(card,'small','#'+x.order.slice(0,8)+' · '+new Date(x.at*1000).toLocaleString());el(card,'p',x.text)
+ el(card,'button','Read the chat').onclick=async e=>{try{
+ const all=await api('chat/'+x.order),list=el(card,'div');e.target.remove()
+ if(!all.length)el(list,'p','No messages')
+ for(const c of all)el(list,'p',names[c.who]+': '+c.text)
+ }catch(e){alert(e.message)}}
+ }
 }
 async function watch(){
  for(let down=false;;){
@@ -60,8 +95,8 @@ async function orders(seen){
  const card=el(box,'article')
  el(card,'b',o.status+' · RM '+(o.total/100).toFixed(2))
  el(card,'small','#'+o.id.slice(0,8)+' · '+new Date(o.created).toLocaleString())
- for(const l of o.lines||[{qty:'',name:o.summary,chosen:[]}])el(card,'p',(l.qty&&l.qty+' × ')+l.name+l.chosen.map(c=>' + '+c).join('')+(l.note?' — “'+l.note+'”':''));el(card,'div',o.name+' · '+o.phone)
- el(card,'div',o.pickup?'Pickup':'Deliver to '+o.address)
+ for(const l of o.lines||[{qty:'',name:o.summary,chosen:[]}])el(card,'p',(l.qty&&l.qty+' × ')+l.name+l.chosen.map(c=>' + '+c).join('')+(l.note?' — “'+l.note+'”':''));el(card,'div',o.name+(o.phone?' · '+o.phone:''))
+ el(card,'div',o.pickup?'Pickup':o.address?'Deliver to '+o.address:'Delivery')
  if(o.note)el(card,'p',o.note)
  if(o.rating)el(card,'p',o.rating+' / 5 stars')
  const next={Received:'Preparing',Preparing:'Ready',Ready:o.pickup?'Completed':'On the way','On the way':'Completed'}[o.status]

@@ -206,6 +206,7 @@ private struct Menu: View {
                             }
                             Quiet(label:"Add a dish") { m.draft = Draft() }
                             Cover(m:m)
+                            Phone(m:m)
                             Hours(m:m)
                             Halal(m:m)
                             if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
@@ -251,7 +252,7 @@ private struct Past: View {
                 ForEach(list.keys.sorted(by:>),id:\.self) { d in
                     Text(name(d)).font(.title3.bold()).padding(.top,8).accessibilityAddTraits(.isHeader)
                     ForEach(list[d] ?? []) { t in
-                        Slip(t:t) { Text(Date(timeIntervalSince1970:t.placed),format:.dateTime.hour().minute()).foregroundStyle(Color.muted) } content: {
+                        Slip(m:m,t:t) { Text(Date(timeIntervalSince1970:t.placed),format:.dateTime.hour().minute()).foregroundStyle(Color.muted) } content: {
                             if t.status == "Completed" { Text("✓ Completed  ·  "+rm(t.total)).bold().foregroundStyle(Color.pandan) }
                             else { Text(t.reason.map { "✕ Declined  ·  "+$0 } ?? "✕ Cancelled").bold().foregroundStyle(Color.sambal) }
                             if let rider = t.riderName { Text("Delivered by "+rider).foregroundStyle(Color.muted) }
@@ -269,59 +270,15 @@ private struct Past: View {
 private struct Sales: View {
     @ObservedObject var m: Store
     let back: () -> Void
-    @State private var grown = false
-    @Environment(\.accessibilityReduceMotion) private var calm
-    private func orders(_ n: Int) -> String { n == 1 ? "1 order" : "\(n) orders" }
     var body: some View {
         Page {
             Title(title:"Sales",detail:"What customers paid for completed orders, including delivery.")
-            if let week = m.sales, let today = week.last {
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Today").font(.title3.bold())
-                    Text(rm(today.total)).font(.system(.largeTitle,weight:.heavy)).contentTransition(.numericText())
-                    Text(orders(today.orders)).foregroundStyle(Color.muted)
-                }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine).panel()
-                if week.allSatisfy({ $0.orders == 0 }) {
-                    Notice(art:"sales-empty",title:"No sales yet this week",detail:"An order counts once it’s handed over.")
-                } else { chart(week) }
-            } else if m.offline {
-                Notice(art:"no-connection",title:"No connection",detail:"Your sales will show when you’re back online.")
-            } else { Text("Adding up your sales…").foregroundStyle(Color.muted) }
+            Takings(week:m.sales,offline:m.offline,unit:"order",art:"sales-empty",hint:"An order counts once it’s handed over.")
         } controls: { Quiet(label:"Back to menu",tap:back) }
-        .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:m.sales)
         // A finished order leaves the board, so count again then, and each minute so the day can change.
         .task(id:m.tickets) {
             while !Task.isCancelled { await m.count(); try? await Task.sleep(for:.seconds(60)) }
         }
-    }
-    private func chart(_ week: [Day]) -> some View {
-        let most = max(week.map(\.total).max() ?? 1,1)
-        return VStack(alignment:.leading,spacing:14) {
-            VStack(alignment:.leading,spacing:4) {
-                Text("This week").font(.title3.bold())
-                Text(rm(week.map(\.total).reduce(0,+))+"  ·  "+orders(week.map(\.orders).reduce(0,+)))
-            }.accessibilityElement(children:.combine)
-            ForEach(Array(week.enumerated()),id:\.offset) { n,day in
-                let today = n == week.count-1
-                let name = Text(today ? days[n]+", today" : days[n]).fontWeight(today ? .bold : .regular)
-                let sold = Text(day.orders == 0 ? "No orders" : rm(day.total)+"  ·  "+orders(day.orders)).foregroundStyle(day.orders == 0 ? Color.muted : Color.ink)
-                VStack(alignment:.leading,spacing:6) {
-                    // The amount drops to a second line when the text is large.
-                    ViewThatFits(in:.horizontal) {
-                        HStack { name; Spacer(); sold }
-                        VStack(alignment:.leading) { name; sold }
-                    }
-                    if day.total > 0 {
-                        GeometryReader { g in
-                            UnevenRoundedRectangle(bottomTrailingRadius:4,topTrailingRadius:4).fill(Color.mango)
-                                .frame(width:g.size.width*(grown || calm ? max(CGFloat(day.total)/CGFloat(most),0.01) : 0.01))
-                        }.frame(height:10)
-                    }
-                }.accessibilityElement(children:.combine)
-            }
-        }
-        .frame(maxWidth:.infinity,alignment:.leading).panel()
-        .onAppear { withAnimation(Motion.settle) { grown = true } }
     }
 }
 /// The photo just chosen, else the one in use.
@@ -376,6 +333,25 @@ private struct Cover: View {
             await m.choose(try? await chosen.loadTransferable(type:Data.self)) { m.cover = $0 }
             pick = nil // So the same photo can be chosen again.
         }
+    }
+}
+private struct Phone: View {
+    @ObservedObject var m: Store
+    @State private var text = ""
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Phone number").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("Customers and riders can call it while they have an order with you.").foregroundStyle(Color.muted)
+            TextField("Phone number",text:$text)
+            #if os(iOS)
+                .keyboardType(.phonePad)
+            #endif
+                .modifier(Entry())
+            if text != m.shop?.phone ?? "" { Big(label:m.busy ? "Saving…" : "Save number",enabled:!m.busy) { m.phone(text.trimmingCharacters(in:.whitespaces)) } }
+            if m.saved == "phone" { Text("✓ Saved").bold().foregroundStyle(Color.pandan) }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .onChange(of:m.shop?.phone,initial:true) { text = m.shop?.phone ?? "" }
     }
 }
 private struct Hours: View {
@@ -732,6 +708,7 @@ private struct Travel: ViewModifier {
 }
 
 private struct Slip<S: View, V: View>: View {
+    @ObservedObject var m: Store
     let t: Ticket
     @ViewBuilder let side: S
     @ViewBuilder let content: V
@@ -764,6 +741,9 @@ private struct Slip<S: View, V: View>: View {
                     .overlay { RoundedRectangle(cornerRadius:20).stroke(Color.sambal,lineWidth:1.5) }
             }
             content
+            if let lat = t.lat, let lng = t.lng { RouteMap(shop:t.from,home:t.to,rider:[lat,lng]) }
+            Together(api:m.api,id:t.id,me:"staff",status:t.status,people:[Person(who:"buyer",name:t.name,phone:t.phone ?? "")]
+                + (t.riderName.map { [Person(who:"rider",name:$0,phone:t.riderPhone ?? "")] } ?? []),rated:t.rated ?? [:],messages:t.messages ?? 0)
         }.frame(maxWidth:.infinity,alignment:.leading).panel()
     }
 }
@@ -774,7 +754,7 @@ private struct Fresh: View {
     @State private var ask = false
     init(m: Store,t: Ticket) { self.m = m; self.t = t; _mins = State(initialValue:m.usual) }
     var body: some View {
-        Slip(t:t) {
+        Slip(m:m,t:t) {
             TimelineView(.periodic(from:.now,by:1)) { now in
                 let s = max(0,Int(now.date.timeIntervalSince1970-t.placed))
                 Text("Waiting \(s/60):"+String(format:"%02d",s%60)).bold().monospacedDigit().foregroundStyle(Color.sambal)
@@ -810,7 +790,7 @@ private struct Cooking: View {
     @ObservedObject var m: Store
     let t: Ticket
     var body: some View {
-        Slip(t:t) {
+        Slip(m:m,t:t) {
             if let due = t.due {
                 TimelineView(.periodic(from:.now,by:1)) { now in
                     Ring(left:Int(due-now.date.timeIntervalSince1970),whole:max(1,t.mins ?? 15)*60)
@@ -845,16 +825,14 @@ private struct Ready: View {
     @ObservedObject var m: Store
     let t: Ticket
     @State private var ask = false
-    @Environment(\.openURL) private var open
     var body: some View {
-        Slip(t:t) {} content: {
+        Slip(m:m,t:t) {} content: {
             if t.pickup {
                 Text("Check the order number on the customer’s phone.")
                 Big(label:"Collected · take "+rm(t.total),enabled:!m.busy) { m.advance(t,"Completed") }
             } else if t.status == "On the way" {
                 Text("You’re delivering this one").bold().foregroundStyle(Color.pandan)
-                Text(t.address)
-                Quiet(label:"Call "+t.name) { open(URL(string:"tel:"+t.phone)!) { if !$0 { m.error="This device can’t make calls." } } }
+                Text(t.address ?? "")
                 Big(label:"Delivered · take "+rm(t.total),enabled:!m.busy) { m.advance(t,"Completed") }
             } else if let code = t.code {
                 Text("Give this code to "+(t.riderName ?? "the rider")).bold()

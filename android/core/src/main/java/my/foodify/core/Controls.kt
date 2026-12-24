@@ -42,6 +42,38 @@ import androidx.compose.ui.unit.*
 @Composable fun Big(label:String,enabled:Boolean=true,tap:()->Unit){
     Button(tap,Modifier.fillMaxWidth().heightIn(min=60.dp),enabled){Text(label,fontSize=18.sp,fontWeight=FontWeight.Bold)}
 }
+/** Today and this week so far, from Monday. Null until the first answer. */
+@Composable fun Takings(week:List<DayTotal>?,offline:Boolean,unit:String,art:Int,hint:String){
+    fun count(n:Int)=if(n==1) "1 $unit" else "$n ${unit}s"
+    if(week==null){
+        if(offline) Notice(R.drawable.no_connection,"No connection","Your totals will show when you’re back online.")
+        else Text("Adding it up…",color=palette.muted)
+        return
+    }
+    Panel { Column(Modifier.semantics(mergeDescendants=true){}){
+        Text("Today",fontSize=19.sp,fontWeight=FontWeight.Bold)
+        Text(rm(week.last().total),fontSize=40.sp,fontWeight=FontWeight.ExtraBold,lineHeight=46.sp)
+        Text(count(week.last().orders),color=palette.muted)
+    } }
+    if(week.all { it.orders==0 }) return Notice(art,"No ${unit}s yet this week",hint)
+    Panel {
+        Column(Modifier.semantics(mergeDescendants=true){}){
+            Text("This week",fontSize=19.sp,fontWeight=FontWeight.Bold)
+            Text(rm(week.sumOf { it.total })+"  ·  "+count(week.sumOf { it.orders }),fontSize=17.sp)
+        }
+        val most=week.maxOf { it.total }.coerceAtLeast(1)
+        week.forEachIndexed { n,d-> Column(Modifier.fillMaxWidth().semantics(mergeDescendants=true){},verticalArrangement=Arrangement.spacedBy(6.dp)){
+            var grown by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit){ grown=true }
+            val size by animateFloatAsState(if(grown) d.total.toFloat()/most else 0f,Motion.settle(),label="day")
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                Text(if(n==week.lastIndex) days[n]+", today" else days[n],Modifier.padding(end=12.dp),fontWeight=if(n==week.lastIndex) FontWeight.Bold else null)
+                Text(if(d.orders==0) "No ${unit}s" else rm(d.total)+"  ·  "+count(d.orders),color=if(d.orders==0) palette.muted else palette.ink)
+            }
+            if(d.total>0) Box(Modifier.fillMaxWidth(size.coerceIn(.01f,1f)).height(10.dp).background(Mango,RoundedCornerShape(topEnd=4.dp,bottomEnd=4.dp)))
+        } }
+    }
+}
 /** Each day and its times, which drop to a second line when the text is large. */
 @Composable fun Daily(hours:List<List<String>?>)=hours.forEachIndexed { n,d->
     FlowRow(Modifier.fillMaxWidth().semantics(mergeDescendants=true){},horizontalArrangement=Arrangement.SpaceBetween){

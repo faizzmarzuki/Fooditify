@@ -13,7 +13,9 @@ import java.util.UUID
 @Serializable data class Bag(val id:String=UUID.randomUUID().toString(),val shop:String="",val name:String="",
     val phone:String="",val address:String="",val note:String="",val promo:String="",val total:Int=0,
     /** How many of each line. A line is a dish, or a customised one described in picks. */
-    val qty:Map<String,Int> = emptyMap(),val picks:Map<String,Pick> = emptyMap(),val pickup:Boolean=false)
+    val qty:Map<String,Int> = emptyMap(),val picks:Map<String,Pick> = emptyMap(),val pickup:Boolean=false,
+    /** Where the address is, which sets the distance. Null when the phone can’t tell. */
+    val to:List<Double>?=null)
 class Line(val key:String,val pick:Pick,val dish:Dish,val n:Int,val unit:Int)
 /** The dish open on the sheet, and the bag line being changed, if any. */
 data class Choosing(val shop:String,val dish:String,val line:String?=null)
@@ -21,7 +23,7 @@ data class Choosing(val shop:String,val dish:String,val line:String?=null)
     val saved:Set<String> = emptySet(),val orders:List<Order> = emptyList())
 
 class Store(app:Application):AndroidViewModel(app) {
-    private val api:Api=Api { local.token }
+    val api:Api=Api { local.token }
     private val json:Json get()=api.json
     private val prefs=app.getSharedPreferences("foodify",0)
     var local by mutableStateOf(prefs.getString("local",null)?.let { json.decodeFromString<Local>(it) } ?: Local())
@@ -130,6 +132,11 @@ class Store(app:Application):AndroidViewModel(app) {
         go(3)
         tracking=placed
     }
+    /** Finds the address with the phone's own lookup. */
+    // shortcut: trusts the first match, let the customer move a pin once Android has a map
+    @Suppress("DEPRECATION") private suspend fun locate(address:String)=withContext(Dispatchers.IO){
+        runCatching { android.location.Geocoder(getApplication()).getFromLocationName("$address, Malaysia",1)?.firstOrNull() }.getOrNull()
+    }?.let { listOf(it.latitude,it.longitude) }
     fun send(o:Order?=null,rating:Int?=null){
         if(busy) return
         busy=true
@@ -142,7 +149,7 @@ class Store(app:Application):AndroidViewModel(app) {
                     }
                     api.request<Order>("update",body.toString())
                 } else {
-                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total)))
+                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total,to=if(bag.pickup) null else locate(bag.address))))
                     api.request<Order>("orders",json.encodeToString(local.pending)).also { finish() }
                 }
                 revision++

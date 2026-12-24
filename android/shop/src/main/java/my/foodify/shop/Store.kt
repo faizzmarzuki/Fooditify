@@ -1,9 +1,7 @@
 package my.foodify.shop
 
 import android.app.Application
-import android.graphics.*
 import android.net.Uri
-import android.os.Build
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,13 +9,14 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import my.foodify.core.*
-import java.io.ByteArrayOutputStream
 
 @Serializable data class Desk(val admin:Boolean,val shop:String)
 /** An order as the kitchen sees it. */
 @Serializable data class Ticket(val id:String,val status:String,val summary:String,val created:String,val total:Int,val pickup:Boolean,
-    val name:String,val phone:String,val address:String,val note:String,val lines:List<Cook> = emptyList(),
-    val riderName:String?=null,val code:String?=null,
+    val name:String,val phone:String="",val address:String="",val note:String="",val lines:List<Cook> = emptyList(),
+    val riderName:String?=null,val riderPhone:String="",val code:String?=null,
+    /** Where the rider is, from accepting until the order ends. */
+    val lat:Double?=null,val lng:Double?=null,val rated:Map<String,Int> = emptyMap(),val messages:Int=0,
     /** The time the shop gave itself, and when that runs out in seconds since 1970. */
     val mins:Int=0,val due:Long?=null,
     /** The customer's stars, 0 without any, and why the shop declined it. */
@@ -25,9 +24,6 @@ import java.io.ByteArrayOutputStream
     val number get()="#"+id.take(8)
     val placed get()=java.time.OffsetDateTime.parse(created).toEpochSecond()
 }
-
-/** What one day sold: completed orders, and what customers paid for them. */
-@Serializable data class Day(val orders:Int,val total:Int)
 
 /** One line of a ticket. */
 @Serializable data class Cook(val qty:Int,val name:String,val chosen:List<String> = emptyList(),val note:String="")
@@ -45,14 +41,14 @@ class Store(app:Application):AndroidViewModel(app) {
     // shortcut: the key sits in private preferences, move it to Keystore with phone sign-in (milestone step 5)
     var key by mutableStateOf(prefs.getString("key",null).orEmpty())
         private set
-    private val api=Api { key }
+    val api=Api { key }
     private val seed=api.json.decodeFromString<List<Shop>>(app.assets.open("menu.json").bufferedReader().use { it.readText() })
     var shop by mutableStateOf(seed.find { it.id==prefs.getString("shop",null) })
         private set
     var tickets by mutableStateOf(emptyList<Ticket>())
         private set
     /** This week from Monday to today, or null before the first answer. */
-    var sales by mutableStateOf<List<Day>?>(null)
+    var sales by mutableStateOf<List<DayTotal>?>(null)
         private set
     val fresh get()=tickets.filter { it.status=="Received" }.sortedBy { it.placed }
     val cooking get()=tickets.filter { it.status=="Preparing" }.sortedBy { it.due?:it.placed }
@@ -132,6 +128,7 @@ class Store(app:Application):AndroidViewModel(app) {
         put("item",d.id);put("name",d.name);put("detail",d.detail)
         d.photo?.let { put("photo",java.util.Base64.getEncoder().encodeToString(it)) }
     }
+    fun phone(number:String)=change("phone"){ put("phone",number) }
     fun cover(photo:ByteArray)=change("cover"){ put("photo",java.util.Base64.getEncoder().encodeToString(photo)) }
     private fun change(done:String?,what:JsonObjectBuilder.()->Unit)=act {
         saved=null
@@ -145,24 +142,10 @@ class Store(app:Application):AndroidViewModel(app) {
     fun choose(photo:Uri,use:(ByteArray)->Unit){
         viewModelScope.launch {
             try {
-                use(withContext(Dispatchers.IO){ shrink(photo) })
+                use(withContext(Dispatchers.IO){ shrink(getApplication<Application>().contentResolver,photo) })
             } catch(e:CancellationException){ throw e }
             catch(_:Exception){ fail("That photo couldn’t be opened. Choose another one.") }
         }
-    }
-    /** Small enough to load fast. Saving it again also drops the place the photo was taken. */
-    private fun shrink(photo:Uri):ByteArray{
-        val files=getApplication<Application>().contentResolver
-        fun part(w:Int,h:Int)=minOf(1f,1000f/maxOf(w,h)).let { maxOf(1,(w*it).toInt()) to maxOf(1,(h*it).toInt()) }
-        val image=if(Build.VERSION.SDK_INT>=28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(files,photo)){ d,info,_->
-            d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
-            part(info.size.width,info.size.height).let { (w,h)-> d.setTargetSize(w,h) }
-        } else {
-            // shortcut: Android 8 can show a photo sideways, read its rotation if a shop still uses that version
-            val whole=files.openInputStream(photo).use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=4 }) }!!
-            part(whole.width,whole.height).let { (w,h)-> Bitmap.createScaledBitmap(whole,w,h,true) }
-        }
-        return ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG,80,it) }.toByteArray()
     }
     fun accept(t:Ticket,mins:Int){
         prefs.edit().putInt("mins",mins).apply()
@@ -195,7 +178,7 @@ class Store(app:Application):AndroidViewModel(app) {
     /** Keeps the last answer when this one fails. The board already says when there is no connection. */
     suspend fun count(){
         val mine=key
-        try { api.request<List<Day>>("sales").let { if(key==mine) sales=it } }
+        try { api.request<List<DayTotal>>("sales").let { if(key==mine) sales=it } }
         catch(e:CancellationException){ throw e } catch(_:Exception){}
     }
     /** Keeps the board live while the app is on screen. */

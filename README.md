@@ -60,6 +60,34 @@ An admin selects **Add a rider** on the staff desk to get a rider key. The rider
 
 While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again. The Mac preview never shares a location.
 
+#### Pay by distance
+
+Riders and walkers earn a fixed amount for the first stretch, then more for each further km. The rates are in `RATES` in `server/api.py`. They are Foodify's own proposal, not another company's rates.
+
+| | First stretch | Each further km | Longest trip |
+|---|---|---|---|
+| Rider (motorcycle) | RM 5.00 up to 2 km | RM 0.80 | 12 km |
+| Walker | RM 4.00 up to 0.5 km | RM 1.50 | 1.5 km |
+
+Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, until there is a routing service. The phone turns the customer's address into a position when they order. If it can't, the order goes only to riders and pays the RM 5.00 minimum. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
+
+#### Documents
+
+Riders need a phone number and an approved MyKad, face photo, driving licence, road tax and insurance cover note. Walkers need the phone number, MyKad and face photo. Nobody can go online or accept an order without them, or after a dated one expires. An admin approves them from **Riders and reports** on the staff desk. This list is a starting point: check it against current Malaysian rules before launch.
+
+#### Chat, calls, stars and reports
+
+The customer, shop and rider of an order share one chat and can call each other. When the order ends the chat closes and phone numbers disappear for all of them. Each can then give the others stars. They can report each other at any time, and only an admin sees reports and old chats.
+
+| Request | Who | What it does |
+|---|---|---|
+| `GET /chat/<order>` | Customer, shop, rider, admin | Its messages. Empty once the order ends, except for an admin |
+| `POST /chat` | Customer, shop, rider | `id`, `message` (a new UUID) and `text` |
+| `POST /rate` | Customer, shop, rider | `id`, `who` (`buyer`, `staff` or `rider`) and `stars`, once completed |
+| `POST /report` | Customer, shop, rider | `id`, `who` and `text` |
+| `GET /riders`, `GET /reports`, `GET /paper/<rider>/<doc>` | Admin | Riders with their documents, reports, one document's photo |
+| `POST /papers` | Admin | `rider`, `doc` and `ok` |
+
 The service accepts these requests with a rider key:
 
 | Request | What it does |
@@ -68,6 +96,8 @@ The service accepts these requests with a rider key:
 | `POST /shift` | `online`, and `lat` and `lng` while online. Without `online` it only updates the location. Going offline erases it |
 | `GET /offers` | Delivery orders being cooked or ready with no rider. No customer details |
 | `POST /accept` | Take one order by `id`. One delivery at a time |
+| `POST /papers` | `phone`, or `doc`, `photo` and, if it expires, `until` |
+| `GET /trips` | Trips, cash collected and pay for each day of this week |
 | `GET /orders` | Only this rider's deliveries. Customer details disappear once completed |
 | `POST /update` | `On the way`, with the shop's pickup `code`, then `Completed` |
 | `POST /release` | Hand an order back before pickup. An admin can do this at any time |

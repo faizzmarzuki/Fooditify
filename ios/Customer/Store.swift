@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 struct Bag: Codable {
     var id = UUID().uuidString
@@ -9,6 +10,8 @@ struct Bag: Codable {
     var picks: [String:Pick]? = nil
     var total = 0
     var pickup = false
+    /// Where the address is, which sets the distance. Nil when the phone can't tell.
+    var to: [Double]? = nil
 }
 struct Line: Identifiable {
     let id: String, pick: Pick, dish: Dish, n: Int, unit: Int
@@ -46,7 +49,7 @@ struct Local: Codable {
     @Published var choosing: Choosing?
     private var revision = 0
     private var seen = ""
-    private var api: API { API(token:local.token) }
+    var api: API { API(token:local.token) }
     init() {
         let defaults = UserDefaults.standard
         local = (try? JSONDecoder().decode(Local.self, from: defaults.data(forKey:"foodify.v1") ?? Data())) ?? Local()
@@ -142,6 +145,12 @@ struct Local: Codable {
         selected = nil
         page = 3
     }
+    /// Finds the address with the phone's own lookup.
+    // shortcut: trusts the first match, let the customer move a pin before real orders
+    private func locate(_ address: String) async -> [Double]? {
+        guard let at = try? await CLGeocoder().geocodeAddressString(address+", Malaysia").first?.location?.coordinate else { return nil }
+        return [at.latitude,at.longitude]
+    }
     func send(_ update: [String:Any]? = nil) async {
         guard !busy else { return }
         busy = true
@@ -153,7 +162,11 @@ struct Local: Codable {
             } else {
                 var b = bag
                 b.total = total
-                if local.pending == nil { local.pending = b }
+                if local.pending == nil {
+                    // Looked up once, because a retry must send the same order.
+                    b.to = b.pickup ? nil : await locate(b.address)
+                    local.pending = b
+                }
                 result = try await api.request("orders", JSONEncoder().encode(local.pending))
                 finish()
             }

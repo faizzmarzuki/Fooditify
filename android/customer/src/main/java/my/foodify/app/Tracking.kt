@@ -79,11 +79,12 @@ import kotlin.math.*
                     Text("#"+o.id.take(8),fontSize=13.sp)
                 }
             }
-            o.riderName?.let { Text("Rider: $it") }
+            o.riderName?.let { Text((if(o.riderKind=="walker") "Walker: " else "Rider: ")+it) }
             Text(o.summary)
             Text((if(o.pickup) "Pickup" else "Delivery")+" · "+rm(o.total),fontWeight=FontWeight.Bold)
             Actions(m,o,reorder)
         }
+        Panel { Together(m.api,o.id,"buyer",o.status,listOfNotNull(Person("staff",name,o.shopPhone),o.riderName?.let { Person("rider",it,o.riderPhone) }),o.rated,o.messages) }
     }
 }
 private fun headline(o:Order,shop:String,area:String)=when(o.status){
@@ -98,7 +99,8 @@ private fun headline(o:Order,shop:String,area:String)=when(o.status){
 /** What the customer can still do with an order. */
 @Composable internal fun Actions(m:Store,o:Order,reorder:()->Unit){
     if(o.status=="Received") TextButton({m.send(o)},enabled=!m.busy){Text("Cancel order",color=palette.sambal)}
-    if(o.status=="Completed") Row {
+    // The order's own page has stars for everyone.
+    if(o.status=="Completed" && m.tracking==null) Row {
         (1..5).forEach { n->
             IconButton({m.send(o,n)},Modifier.semantics { contentDescription="$n stars" },enabled=!m.busy){
                 Text(if(n<=o.rating) "★" else "☆",Modifier.clearAndSetSemantics {},color=palette.sambal,fontSize=26.sp)

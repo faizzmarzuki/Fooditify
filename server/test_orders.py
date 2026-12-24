@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 
 class Orders(unittest.TestCase):
+    jpeg = base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -192,6 +194,149 @@ class Orders(unittest.TestCase):
             with self.subTest(user=user[:4]), self.assertRaises(ValueError):
                 self.call('sales', user=user)
 
+    def test_trips(self):
+        mine, other = self.rider(), self.rider()
+
+        def carry(rider, *steps):
+            oid = self.cooking()
+            self.call('accept', dict(id=oid), rider)
+            if steps:
+                self.call('update', dict(id=oid, status='Ready'), self.seller)
+                code = next(o['code'] for o in self.call('orders', user=self.seller) if o['id'] == oid)
+                self.call('update', dict(id=oid, status='On the way', code=code), rider)
+                self.call('update', dict(id=oid, status='Completed'), rider)
+            return oid
+        carry(other, 'all')
+        self.assertEqual(self.call('trips', user=mine)[-1], dict(orders=0, total=0, pay=0))
+        carry(mine, 'all')
+        carry(mine, 'all')
+        self.call('release', dict(id=carry(mine)), mine)
+        carry(mine)  # Accepted, and still in hand.
+        self.assertEqual(self.call('trips', user=mine)[-1], dict(orders=2, total=4680, pay=1000))
+        self.assertEqual(self.call('trips', user=other)[-1], dict(orders=1, total=2340, pay=500))
+        for user in (self.user, self.seller, api.ADMIN):
+            with self.subTest(user=user[:4]), self.assertRaises((ValueError, KeyError)):
+                self.call('trips', user=user)
+
+    def test_pay(self):
+        rider = [(0, 500), (2, 500), (2.1, 508), (3, 580), (5, 740), (12, 1300)]
+        walker = [(0, 400), (.5, 400), (.8, 445), (1, 475), (1.5, 550)]
+        for kind, table in (('rider', rider), ('walker', walker)):
+            for km, sen in table:
+                self.assertEqual(api.pay(kind, km), sen, (kind, km))
+        # One hundredth of a degree north is 1.11 km, or 1.4 km by road.
+        self.assertEqual(api.distance([3.14, 101.7], [3.15, 101.7]), 1.4)
+
+    def test_walker_and_rider(self):
+        home = api.SHOPS['burger']
+        near, far = [home['lat'] + .005, home['lng']], [home['lat'] + .03, home['lng']]
+        walker, rider = self.rider(kind='walker'), self.rider()
+        self.cooking()  # No position, so nobody knows if it can be walked.
+        close, away = self.cooking(to=near), self.cooking(to=far)
+        self.assertEqual([(o['id'], o['km'], o['pay']) for o in self.call('offers', user=walker)], [(close, .7, 430)])
+        self.assertEqual([o['pay'] for o in self.call('offers', user=rider)], [500, 500, 684])
+        with self.assertRaisesRegex(ValueError, 'no longer available'):
+            self.call('accept', dict(id=away), walker)
+        self.assertEqual(self.call('accept', dict(id=close), walker)['pay'], 430)
+        for user in (self.user, self.seller):
+            self.assertNotIn('pay', next(o for o in self.call('orders', user=user) if o['id'] == close))
+        self.call('release', dict(id=close), walker)
+        self.assertEqual(self.call('accept', dict(id=close), rider)['pay'], 500)
+        for place in ([home['lat'] + 1, home['lng']], [91, 0], ['3', '101'], [True, 1], 'x'):
+            with self.subTest(place=place), self.assertRaises(ValueError):
+                self.cooking(to=place)
+
+    def test_papers(self):
+        made = self.call('rider', dict(name='Aina'), api.ADMIN)
+        key = made['token']
+        with self.assertRaisesRegex(ValueError, 'phone'):
+            self.call('shift', dict(online=True), key)
+        self.call('papers', dict(phone='0112223333'), key)
+        soon = (api.today() + timedelta(days=1)).isoformat()
+        for doc in api.PAPERS['rider']:
+            with self.assertRaisesRegex(ValueError, 'documents'):
+                self.call('shift', dict(online=True), key)
+            self.call('papers', dict(doc=doc, photo=self.jpeg, until=soon), key)
+            with self.assertRaises((ValueError, KeyError)):  # Nobody approves their own.
+                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), key)
+            self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), api.ADMIN)
+        self.assertTrue(self.call('shift', dict(online=True), key)['online'])
+        path = f"paper/{made['rider']}/ic"
+        self.assertEqual(self.call(path, user=api.ADMIN)['photo'], self.jpeg)
+        for user in (self.user, self.seller, key):
+            for route in (path, 'riders', 'reports'):
+                with self.subTest(route=route), self.assertRaises(ValueError):
+                    self.call(route, user=user)
+        oid = self.cooking()
+        later = api.now() + timedelta(days=2)
+        with patch.object(api, 'now', lambda: later):
+            self.assertEqual(self.call('shift', user=key)['missing'], ['licence', 'roadtax', 'insurance'])
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                self.call('accept', dict(id=oid), key)
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                self.call('papers', dict(doc='licence', photo=self.jpeg, until=soon), key)
+
+    def test_chat_rate_report(self):
+        rider, stranger = self.rider(), self.rider()
+        self.call('menu', dict(shop='burger', phone='0399998888'), self.seller)
+        oid = self.cooking()
+        chat, order = 'chat/' + oid, lambda user: next(o for o in self.call('orders', user=user) if o['id'] == oid)
+
+        def say(user, text='Hi', message=None):
+            return self.call('chat', dict(id=oid, text=text, message=message or str(uuid.uuid4())), user)
+        with self.assertRaises(ValueError):
+            say(rider)  # Not theirs until they accept.
+        self.call('accept', dict(id=oid), rider)
+        once = str(uuid.uuid4())
+        for _ in range(2):
+            say(self.user, 'Gate code 12', once)
+        say(self.seller, 'Packing now')
+        say(rider, 'On my way')
+        for user in (self.user, self.seller, rider, api.ADMIN):
+            self.assertEqual([m['who'] for m in self.call(chat, user=user)], ['buyer', 'staff', 'rider'])
+        for user in (self.other, stranger):
+            with self.assertRaises(ValueError):
+                self.call(chat, user=user)
+            with self.assertRaises(ValueError):
+                say(user)
+        for text in ('', '  ', 'x' * 501, 5):
+            with self.assertRaises(ValueError):
+                say(self.user, text)
+        self.assertEqual((order(self.user)['riderPhone'], order(self.user)['shopPhone']), ('0112223333', '0399998888'))
+        self.assertEqual((order(rider)['phone'], order(rider)['shopPhone']), ('0123456789', '0399998888'))
+        with self.assertRaises(ValueError):
+            self.call('rate', dict(id=oid, who='rider', stars=5))
+        self.call('update', dict(id=oid, status='Ready'), self.seller)
+        code = order(self.seller)['code']
+        self.call('update', dict(id=oid, status='On the way', code=code), rider)
+        self.call('update', dict(id=oid, status='Completed'), rider)
+        # Finished: no more messages, and no phone numbers to call.
+        for user in (self.user, self.seller, rider):
+            self.assertEqual(self.call(chat, user=user), [])
+            with self.assertRaisesRegex(ValueError, 'closed'):
+                say(user)
+            self.assertFalse(order(user).keys() & {'riderPhone', 'shopPhone'})
+        self.assertNotIn('phone', order(self.seller))
+        self.assertNotIn('phone', order(rider))
+        self.assertEqual(len(self.call(chat, user=api.ADMIN)), 3)
+        parts = dict(buyer=self.user, staff=self.seller, rider=rider)
+        for me, key in parts.items():
+            for who in parts:
+                if who == me:
+                    with self.assertRaises(ValueError):
+                        self.call('rate', dict(id=oid, who=who, stars=5), key)
+                else:
+                    self.call('rate', dict(id=oid, who=who, stars=4), key)
+                    self.call('report', dict(id=oid, who=who, text='Rude'), key)
+            self.assertEqual(order(key)['rated'], {w: 4 for w in parts if w != me})
+        self.assertEqual(order(self.user)['rating'], 4)
+        self.assertEqual(len(self.call('reports', user=api.ADMIN)), 6)
+        for bad in (dict(stars=0), dict(stars=6), dict(stars=True)):
+            with self.assertRaises(ValueError):
+                self.call('rate', dict(bad, id=oid, who='rider'))
+        with self.assertRaises(ValueError):
+            self.call('report', dict(id=oid, who='rider', text='x'), self.other)
+
     def test_shop_photo(self):
         def send(data, user=self.seller):
             return self.call('menu', dict(shop='burger', photo=base64.b64encode(data).decode()), user)
@@ -270,9 +415,14 @@ class Orders(unittest.TestCase):
         self.call('update', decline, self.seller)
         self.assertEqual(self.call('orders')[0]['reason'], 'Too busy')
 
-    def rider(self, online=True):
-        key = self.call('rider', dict(name='Aina'), api.ADMIN)['token']
+    def rider(self, online=True, kind='rider'):
+        made = self.call('rider', dict(name='Aina', kind=kind), api.ADMIN)
+        key = made['token']
         if online:
+            self.call('papers', dict(phone='0112223333'), key)
+            for doc in api.PAPERS[kind]:
+                self.call('papers', dict(doc=doc, photo=self.jpeg, until=api.today().isoformat()), key)
+                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), api.ADMIN)
             self.call('shift', dict(online=True, lat=3.147, lng=101.711), key)
         return key
 

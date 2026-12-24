@@ -7,9 +7,15 @@ struct Ticket: Codable, Identifiable, Equatable {
     let id, status, summary, created: String
     let total: Int
     let pickup: Bool
-    let name, phone, address, note: String
+    let name: String
+    var note = ""
+    /// Gone once the order ends.
+    var phone: String?, address: String?
     var lines: [Cook]?
-    var riderName: String?, code: String?
+    var riderName: String?, riderPhone: String?, code: String?
+    /// Where the shop, the customer's door and the rider are.
+    var from: [Double]?, to: [Double]?, lat: Double?, lng: Double?
+    var rated: [String:Int]?, messages: Int?
     /// The time the shop gave itself, and when that runs out in seconds since 1970.
     var mins: Int?, due: Double?
     /// The customer's stars, 0 without any, and why the shop declined it.
@@ -18,8 +24,6 @@ struct Ticket: Codable, Identifiable, Equatable {
     var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
 }
 
-/// What one day sold: completed orders, and what customers paid for them.
-struct Day: Codable, Equatable { let orders, total: Int }
 /// One line of a ticket.
 struct Cook: Codable, Equatable { let qty: Int, name: String, chosen: [String], note: String }
 /// A dish's sizes and extras while they are being changed. Each row keeps its id, so removing one cannot mix up the others.
@@ -43,7 +47,7 @@ struct Draft {
     @Published private(set) var shop: Shop?
     @Published private(set) var tickets: [Ticket] = []
     /// This week from Monday to today, or null before the first answer.
-    @Published private(set) var sales: [Day]?
+    @Published private(set) var sales: [DayTotal]?
     /// False until the first answer, so the board never claims there are no orders before it knows.
     @Published private(set) var loaded = false
     /// The prep time used last, offered first on the next order.
@@ -66,7 +70,7 @@ struct Draft {
     private let box: UserDefaults
     private var revision = 0
     private var seen = ""
-    private var api: API { API(token:key) }
+    var api: API { API(token:key) }
 
     var fresh: [Ticket] { tickets.filter { $0.status == "Received" }.sorted { $0.placed < $1.placed } }
     var cooking: [Ticket] { tickets.filter { $0.status == "Preparing" }.sorted { ($0.due ?? $0.placed) < ($1.due ?? $1.placed) } }
@@ -133,6 +137,7 @@ struct Draft {
         fields["photo"] = d.photo?.base64EncodedString()
         change(d.id,fields)
     }
+    func phone(_ number: String) { change("phone",["phone":number]) }
     func cover(_ photo: Data) { change("cover",["photo":photo.base64EncodedString()]) }
     private func change(_ done: String?,_ fields: [String:Any]) {
         act { [self] in
@@ -182,7 +187,7 @@ struct Draft {
     /// Keeps the last answer when this one fails. The board already says when there is no connection.
     func count() async {
         let mine = key
-        if let week: [Day] = try? await api.request("sales"), key == mine { sales = week }
+        if let week: [DayTotal] = try? await api.request("sales"), key == mine { sales = week }
     }
     /// Keeps the board live while the app is on screen.
     func watch() async {
@@ -215,16 +220,4 @@ struct Draft {
             if !Task.isCancelled && start == revision { offline = true }
         }
     }
-}
-
-/// Small enough to load fast. Saving it again also drops the place the photo was taken.
-func shrink(_ photo: Data) -> Data? {
-    let size = [kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,
-                kCGImageSourceThumbnailMaxPixelSize:1000] as CFDictionary
-    let out = NSMutableData()
-    guard let source = CGImageSourceCreateWithData(photo as CFData,nil),
-          let image = CGImageSourceCreateThumbnailAtIndex(source,0,size),
-          let file = CGImageDestinationCreateWithData(out,"public.jpeg" as CFString,1,nil) else { return nil }
-    CGImageDestinationAddImage(file,image,[kCGImageDestinationLossyCompressionQuality:0.8] as CFDictionary)
-    return CGImageDestinationFinalize(file) ? out as Data : nil
 }

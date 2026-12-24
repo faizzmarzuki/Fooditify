@@ -15,11 +15,20 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import my.foodify.core.*
 
-@Serializable data class Shift(val name:String,val online:Boolean)
-@Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String,val photo:String?=null)
+@Serializable data class Shift(val name:String,val online:Boolean,val kind:String="rider",val phone:String="",
+    /** Documents sent so far, and those that still stop this rider from working. */
+    val papers:Map<String,Paper> = emptyMap(),val missing:List<String> = emptyList()){
+    val cleared get()=phone!="" && missing.isEmpty()
+}
+/** A document is waiting, ok or refused. */
+@Serializable data class Paper(val state:String,val until:String?=null)
+@Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String,val photo:String?=null,
+    /** Road distance from the shop, when the address could be placed, and what this rider earns. */
+    val km:Double?=null,val pay:Int=0)
 /** A delivery this rider accepted. Customer details are gone once it is completed. */
 @Serializable data class Trip(val id:String,val shop:String,val status:String,val summary:String,val total:Int,
-    val name:String="",val phone:String="",val address:String="",val note:String="",val photo:String?=null){
+    val name:String="",val phone:String="",val address:String="",val note:String="",val photo:String?=null,
+    val km:Double?=null,val pay:Int=0,val shopPhone:String="",val rated:Map<String,Int> = emptyMap(),val messages:Int=0){
     val carrying get()=status=="On the way"
 }
 
@@ -33,7 +42,7 @@ class Store(private val app:Application) {
     // shortcut: the key sits in private preferences, move it to Keystore with phone sign-in (milestone step 5)
     var key by mutableStateOf(prefs.getString("key",null).orEmpty())
         private set
-    private val api=Api { key }
+    val api=Api { key }
     private val shops=api.json.decodeFromString<List<Shop>>(app.assets.open("menu.json").bufferedReader().use { it.readText() })
     var shift by mutableStateOf(saved<Shift>("shift"))
         private set
@@ -41,6 +50,9 @@ class Store(private val app:Application) {
     var trip by mutableStateOf(saved<Trip>("trip"))
         private set
     var delivered by mutableStateOf<Trip?>(null)
+    /** This week from Monday to today, or null before the first answer. */
+    var week by mutableStateOf<List<DayTotal>?>(null)
+        private set
     private var offers by mutableStateOf(emptyList<Offer>())
     private var passed by mutableStateOf(emptySet<String>())
     val open get()=offers.filter { it.id !in passed }
@@ -113,12 +125,20 @@ class Store(private val app:Application) {
     fun signOut(why:String?=null){
         revision++
         prefs.edit().clear().apply()
-        key="";shift=null;trip=null;delivered=null;offers=emptyList();passed=emptySet();seen="";offline=false;hush()
+        key="";shift=null;trip=null;delivered=null;week=null;offers=emptyList();passed=emptySet();seen="";offline=false;hush()
         error=why
     }
     fun online(on:Boolean)=act {
         work(api.request("shift",buildJsonObject { put("online",on) }.toString()))
         if(!on){ offers=emptyList();passed=emptySet();seen="" }
+    }
+    fun phone(number:String)=act { work(api.request("papers",buildJsonObject { put("phone",number.trim()) }.toString())) }
+    fun paper(doc:String,photo:android.net.Uri,until:String?)=act {
+        val small=try { withContext(Dispatchers.IO){ shrink(app.contentResolver,photo) } }
+            catch(e:CancellationException){ throw e } catch(_:Exception){ throw Rejected("That photo couldn’t be opened. Choose another one.") }
+        work(api.request("papers",buildJsonObject {
+            put("doc",doc);put("until",until);put("photo",java.util.Base64.getEncoder().encodeToString(small))
+        }.toString()))
     }
     fun pass(o:Offer){ passed=passed+o.id }
     fun review(){ passed=emptySet() }
@@ -154,6 +174,12 @@ class Store(private val app:Application) {
         }
     }
 
+    /** Keeps the last answer when this one fails. The screen already says when there is no connection. */
+    suspend fun count(){
+        val mine=key
+        try { api.request<List<DayTotal>>("trips").let { if(key==mine) week=it } }
+        catch(e:CancellationException){ throw e } catch(_:Exception){}
+    }
     /** Keeps the shift, trip and offers live. */
     private suspend fun watch(){
         while(true){

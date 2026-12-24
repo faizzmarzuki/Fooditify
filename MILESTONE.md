@@ -10,7 +10,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, online payment, accounts, push, the remaining motion rows |
 | Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, sales, past orders, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked |
-| Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems |
+| Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip, delivered, documents, trips and pay, chat, calls, stars and reports | Sign-up, dispatch to the nearest rider, paying riders, problems |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
 | Motion | Shared springs in both cores, used on the customer home, shop and tracking screens, the rider screens and the kitchen board | Everything in the motion table below |
 
@@ -125,15 +125,22 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 
 ### 4. Rider app
 
-- [ ] Sign up with document upload and approval status.
+- [x] Document upload, admin approval and expiry, for riders and walkers.
+- [ ] Sign up without an admin-issued key.
 - [x] Go online and offline, with location shared only while online.
 - [x] Keep offers and location working behind other apps and with the screen off, with alerts for new orders, packed orders and removed deliveries. Tested on the Android emulator.
 - [ ] Check the same on a real iPhone, and on Android phones that close background apps to save battery.
 - [x] Offer card: shop, area, dishes, whether it is packed, slide to accept or pass.
-- [ ] Offer card: pay, distance, drop-off area and countdown. These need a pay rule, map positions and dispatch.
+- [x] Offer card: pay and distance, with separate rates for riders and walkers.
+- [ ] Offer card: drop-off area and countdown. Pay for the ride to the shop.
+- [x] Chat and calls between customer, shop and rider that close when the order ends, then stars and reports.
+- [x] Map inside the iOS apps with the shop, the customer and the rider.
+- [ ] The same map inside the Android apps. It needs a map service: Google Maps with a key and billing, or another provider.
+- [ ] Routed distances instead of straight lines, and a pin the customer can move.
 - [x] Trip: directions in the phone's map app, pickup code, call the customer, cash to collect, hand back, delivered. The trip stays on the phone through a lost signal or restart.
 - [ ] Trip: map inside the app that turns with the rider, proof of delivery.
-- [ ] Earnings by trip, day and week.
+- [x] Trips, pay and cash collected by day and week.
+- [ ] Pay for each trip in a list, weekly statements, SOCSO deductions and paying riders out.
 - [ ] Problems: shop closed, customer unreachable, breakdown, emergency contact.
 - [x] Large controls at the bottom that work one-handed.
 - [ ] Check contrast in sunlight, and the slide control on a real iPhone. In tests on a Mac, 2 of about 60 simulated drags sprang back without sending.
@@ -195,7 +202,7 @@ Motion shows cause and effect. It never delays a tap.
 | Rider | Waiting | Radar pulse around the rider |
 | Rider | Offer | Card rises, countdown bar drains, slide to accept |
 | Rider | Trip | Map follows and turns with the rider. Next step slides in |
-| Rider | Delivered | Cash collected counts up once. Earnings once there is a pay rule |
+| Rider | Delivered | Cash collected counts up once. What the rider earned sits below it |
 | All | Loading, error, empty | Skeletons after 300 ms. Errors shake once. Illustrations drift gently |
 
 Rules for every screen:

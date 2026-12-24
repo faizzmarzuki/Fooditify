@@ -2,13 +2,32 @@ import SwiftUI
 import CoreLocation
 import UserNotifications
 
-struct Shift: Codable, Equatable { let name: String; let online: Bool }
-struct Offer: Codable, Identifiable, Equatable { let id, shop, status, summary: String; var photo: String? }
+struct Shift: Codable, Equatable {
+    let name: String
+    let online: Bool
+    let kind: String
+    var phone: String?
+    /// Documents sent so far, and those that still stop this rider from working.
+    var papers: [String:Paper]?
+    let missing: [String]
+    var cleared: Bool { phone != nil && missing.isEmpty }
+}
+/// A document is waiting, ok or refused.
+struct Paper: Codable, Equatable { let state: String; var until: String? }
+struct Offer: Codable, Identifiable, Equatable {
+    let id, shop, status, summary: String
+    var photo: String?
+    /// Road distance from the shop, when the address could be placed, and what this rider earns.
+    var km: Double?, pay: Int
+}
 /// A delivery this rider accepted. Customer details are gone once it is completed.
 struct Trip: Codable, Identifiable, Equatable {
     let id, shop, status, summary: String
     let total: Int
     var name: String?, phone: String?, address: String?, note: String?, photo: String?
+    var km: Double?, pay: Int?, shopPhone: String?, rated: [String:Int]?, messages: Int?
+    /// Where the shop and the customer's door are.
+    var from: [Double]?, to: [Double]?
     var carrying: Bool { status == "On the way" }
 }
 
@@ -19,6 +38,8 @@ struct Trip: Codable, Identifiable, Equatable {
     /// Kept on the phone so the address survives a lost signal or a restart.
     @Published private(set) var trip: Trip? { didSet { keep("trip",trip) } }
     @Published var delivered: Trip?
+    /// This week from Monday to today, or nil before the first answer.
+    @Published private(set) var week: [DayTotal]?
     @Published private var offers: [Offer] = []
     @Published private var passed = Set<String>()
     @Published private(set) var offline = false
@@ -43,7 +64,7 @@ struct Trip: Codable, Identifiable, Equatable {
     private let locator = CLLocationManager()
     private var revision = 0
     private var seen = ""
-    private var api: API { API(token:key) }
+    var api: API { API(token:key) }
 
     init(box: UserDefaults = .standard) {
         self.box = box
@@ -131,7 +152,7 @@ struct Trip: Codable, Identifiable, Equatable {
     }
     func signOut(_ why: String? = nil) {
         revision += 1
-        key = ""; shift = nil; trip = nil; delivered = nil; offers = []; passed = []; seen = ""; offline = false
+        key = ""; shift = nil; trip = nil; delivered = nil; week = nil; offers = []; passed = []; seen = ""; offline = false
         hush()
         error = why
     }
@@ -142,6 +163,15 @@ struct Trip: Codable, Identifiable, Equatable {
         act { [self] in
             shift = try await api.request("shift",body(["online":on]))
             if !on { offers = []; passed = []; seen = "" }
+        }
+    }
+    func phone(_ number: String) { act { [self] in shift = try await api.request("papers",body(["phone":number.trimmingCharacters(in:.whitespaces)])) } }
+    func paper(_ doc: String,_ photo: Data?,until: String?) {
+        act { [self] in
+            guard let small = await Task.detached(operation:{ photo.flatMap(shrink) }).value else { throw Rejected(error:"That photo couldn’t be opened. Choose another one.") }
+            var fields = ["doc":doc,"photo":small.base64EncodedString()]
+            fields["until"] = until
+            shift = try await api.request("papers",body(fields))
         }
     }
     func pass(_ o: Offer) { passed.insert(o.id) }
@@ -180,6 +210,11 @@ struct Trip: Codable, Identifiable, Equatable {
         }
     }
 
+    /// Keeps the last answer when this one fails. The screen already says when there is no connection.
+    func count() async {
+        let mine = key
+        if let days: [DayTotal] = try? await api.request("trips"), key == mine { week = days }
+    }
     /// Keeps the shift, trip and offers live.
     private func watch() async {
         while !Task.isCancelled {

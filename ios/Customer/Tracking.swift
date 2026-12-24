@@ -37,11 +37,13 @@ extension Content {
                             Text("#\(o.id.prefix(8))").font(.caption)
                         }
                     }
-                    if let rider = o.riderName { Label("Rider: "+rider,systemImage:"person.fill") }
+                    if let rider = o.riderName { Label((o.riderKind == "walker" ? "Walker: " : "Rider: ")+rider,systemImage:"person.fill") }
                     Text(o.summary)
                     Text((o.pickup ? "Pickup" : "Delivery")+" · "+rm(o.total)).bold()
                     actions(o)
                 }.frame(maxWidth:.infinity,alignment:.leading).panel().disabled(m.busy)
+                Together(api:m.api,id:o.id,me:"buyer",status:o.status,people:[Person(who:"staff",name:name,phone:o.shopPhone ?? "")]
+                    + (o.riderName.map { [Person(who:"rider",name:$0,phone:o.riderPhone ?? "")] } ?? []),rated:o.rated ?? [:],messages:o.messages ?? 0).panel()
             }.padding(18).frame(maxWidth:650).frame(maxWidth:.infinity)
             .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:o.status)
         }
@@ -71,7 +73,7 @@ private struct Scene: View {
             case "Preparing": Art(name:"shop-kitchen").overlay { Steam() }
             case "Ready": Drift { Art(name:order.pickup ? "shop-open" : "rider-pickup") }
             case "On the way":
-                if let lat = order.lat, let lng = order.lng { RiderMap(place:.init(latitude:lat,longitude:lng)) }
+                if let lat = order.lat, let lng = order.lng { RiderMap(place:.init(latitude:lat,longitude:lng),shop:order.from,home:order.to) }
                 else { Ride() }
             case "Completed": Art(name:"order-delivered")
             default: Art(name:"order-cancelled")
@@ -83,19 +85,23 @@ private struct Scene: View {
 /// Keeps the rider in the middle and glides the map between reported positions.
 private struct RiderMap: View {
     let place: CLLocationCoordinate2D
+    let shop, home: [Double]?
     @State private var camera: MapCameraPosition
     @State private var last = Date.now
     @State private var left = false
     @Environment(\.accessibilityReduceMotion) private var calm
-    init(place: CLLocationCoordinate2D) {
-        self.place = place
+    init(place: CLLocationCoordinate2D,shop: [Double]?,home: [Double]?) {
+        self.place = place; self.shop = shop; self.home = home
         _camera = State(initialValue:Self.view(place))
     }
     static func view(_ p: CLLocationCoordinate2D) -> MapCameraPosition {
         .region(.init(center:p,latitudinalMeters:900,longitudinalMeters:900))
     }
     var body: some View {
-        Map(position:$camera,interactionModes:[]).mapStyle(.standard(pointsOfInterest:.excludingAll))
+        Map(position:$camera,interactionModes:[]) {
+            if let at = spot(shop) { Marker("Shop",systemImage:"fork.knife",coordinate:at).tint(Color.mango) }
+            if let at = spot(home) { Marker("You",systemImage:"house.fill",coordinate:at).tint(Color.pandan) }
+        }.mapStyle(.standard(pointsOfInterest:.excludingAll))
             .overlay {
                 Scooter().frame(width:64).padding(12).background(Color(hex:0xFFF6E0),in:Circle())
                     .overlay { Circle().stroke(Color.mango,lineWidth:4) }
