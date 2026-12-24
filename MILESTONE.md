@@ -9,7 +9,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 | Area | Exists | Missing |
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, online payment, accounts, push, the remaining motion rows |
-| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, sales, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked, past orders |
+| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, sales, past orders, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked |
 | Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
 | Motion | Shared springs in both cores, used on the customer home, shop and tracking screens, the rider screens and the kitchen board | Everything in the motion table below |
@@ -118,7 +118,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Sizes and extras for each dish, and on kitchen tickets with the customer's note.
 - [x] Menu editing: changing the name, description or photo of a dish already on the menu.
 - [x] Sales: orders and takings for today and each day this week.
-- [ ] Past orders.
+- [x] Past orders: finished, declined and cancelled, by day.
 - [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
 
 **Done when** a shop can run a full service without the web desk, and an order still rings with the phone locked.

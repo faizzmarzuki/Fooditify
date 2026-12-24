@@ -186,6 +186,7 @@ private struct Tab: View {
 private struct Menu: View {
     @ObservedObject var m: Store
     @State private var sales = false
+    @State private var past = false
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
         let dishes = m.shop?.items ?? []
@@ -194,14 +195,16 @@ private struct Menu: View {
             else if let o = m.options, let d = dishes.first(where:{ $0.id == o.dish }) { Choices(m:m,d:d).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else if m.hours != nil { Week(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else if sales { Sales(m:m) { sales = false }.frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
+            else if past { Past(m:m) { past = false }.frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else {
                 ScrollViewReader { page in
                     ScrollView {
                         VStack(spacing:12) {
                             HStack(spacing:8) {
                                 Quiet(label:"Sales") { sales = true }
-                                Quiet(label:"Add a dish") { m.draft = Draft() }
+                                Quiet(label:"Past orders") { past = true }
                             }
+                            Quiet(label:"Add a dish") { m.draft = Draft() }
                             Cover(m:m)
                             Hours(m:m)
                             Halal(m:m)
@@ -216,13 +219,51 @@ private struct Menu: View {
                 }.transition(.opacity)
             }
         }
-        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil || m.hours != nil || sales)
+        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil || m.hours != nil || sales || past)
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:dishes.map(\.id))
         .task(id:m.saved) {
             guard m.saved != nil, (try? await Task.sleep(for:.seconds(2.5))) != nil else { return }
             m.saved = nil
         }
         .sensoryFeedback(trigger:m.saved) { _,now in now == nil ? nil : .success }
+    }
+}
+private struct Past: View {
+    @ObservedObject var m: Store
+    let back: () -> Void
+    private func name(_ d: Date) -> String {
+        let c = Calendar.current
+        if c.isDateInToday(d) { return "Today" }
+        if c.isDateInYesterday(d) { return "Yesterday" }
+        let plain = Date.FormatStyle(locale:Locale(identifier:"en_MY")).weekday(.wide).day().month(.abbreviated)
+        return d.formatted(c.isDate(d,equalTo:Date(),toGranularity:.year) ? plain : plain.year())
+    }
+    var body: some View {
+        let list = Dictionary(grouping:m.past) { Calendar.current.startOfDay(for:Date(timeIntervalSince1970:$0.placed)) }
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:12) {
+                Title(title:"Past orders",detail:"Finished, declined and cancelled orders, newest first.")
+                if list.isEmpty {
+                    if m.loaded { Notice(art:"orders-empty",title:"No past orders yet",detail:"Orders move here once they’re handed over or declined.") }
+                    else if m.offline { Notice(art:"no-connection",title:"No connection",detail:"Past orders will show when you’re back online.") }
+                    else { Text("Getting your orders…").foregroundStyle(Color.muted) }
+                }
+                ForEach(list.keys.sorted(by:>),id:\.self) { d in
+                    Text(name(d)).font(.title3.bold()).padding(.top,8).accessibilityAddTraits(.isHeader)
+                    ForEach(list[d] ?? []) { t in
+                        Slip(t:t) { Text(Date(timeIntervalSince1970:t.placed),format:.dateTime.hour().minute()).foregroundStyle(Color.muted) } content: {
+                            if t.status == "Completed" { Text("✓ Completed  ·  "+rm(t.total)).bold().foregroundStyle(Color.pandan) }
+                            else { Text(t.reason.map { "✕ Declined  ·  "+$0 } ?? "✕ Cancelled").bold().foregroundStyle(Color.sambal) }
+                            if let rider = t.riderName { Text("Delivered by "+rider).foregroundStyle(Color.muted) }
+                            if let stars = t.rating, stars > 0 { Text("★ \(stars) from the customer").accessibilityLabel("\(stars) out of 5 stars from the customer") }
+                        }
+                    }
+                }
+            }.padding(18)
+        }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            Quiet(label:"Back to menu",tap:back).padding(.horizontal,18).padding(.vertical,12).background(Color.surface)
+        }
     }
 }
 private struct Sales: View {

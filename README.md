@@ -42,6 +42,8 @@ The app must stay open: it can't ring when closed or when the phone is locked. I
 
 **Sales** in the same menu shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. `GET /sales` returns `orders` and `total` in sen for each day from Monday to today, only to that shop's own key.
 
+**Past orders** in the same menu lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address.
+
 **Shop photo** in the same menu replaces the big picture on the home screen and the shop's page. It also shows on past orders and rider offers. The shop sees the new photo first and customers only get it after **Use this photo**. `POST /menu` takes a base64 JPEG `photo` without an `item`.
 
 **Opening hours** in the same menu sets one opening and closing time for each day, in Malaysian time. A closing time earlier than the opening time runs past midnight, and the same time twice is 24 hours. Outside these hours the server refuses orders and customers see when the shop next opens. Pause works at any time. A shop without hours is open unless paused. `POST /menu` takes `hours`, seven entries from Monday, each `["10:00", "22:00"]` or null for a day off, or null to clear them all.

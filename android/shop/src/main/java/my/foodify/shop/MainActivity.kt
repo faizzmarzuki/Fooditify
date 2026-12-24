@@ -185,6 +185,8 @@ private val names=listOf("New","Cooking","Ready")
     m.hours?.let { return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Week(m,it) } } }
     var sales by rememberSaveable { mutableStateOf(false) }
     if(sales) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Sales(m){ sales=false } } }
+    var past by rememberSaveable { mutableStateOf(false) }
+    if(past) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Past(m){ past=false } } }
     val list=rememberLazyGridState()
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
@@ -196,15 +198,49 @@ private val names=listOf("New","Cooking","Ready")
     }
     LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item("add",{GridItemSpan(maxLineSpan)}){ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet("Sales",Modifier.weight(1f)){ sales=true }
-            Quiet("Add a dish",Modifier.weight(1f)){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
+        item("add",{GridItemSpan(maxLineSpan)}){ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Quiet("Sales",Modifier.weight(1f)){ sales=true }
+                Quiet("Past orders",Modifier.weight(1f)){ past=true }
+            }
+            Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
         } }
         item("cover",{GridItemSpan(maxLineSpan)}){ Cover(m) }
         item("hours",{GridItemSpan(maxLineSpan)}){ Hours(m) }
         item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
         if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
         items(dishes,{it.id}){ Box(Modifier.animateItem()){ Item(m,it) } }
+    }
+}
+@Composable private fun Past(m:Store,back:()->Unit){
+    BackHandler(onBack=back)
+    val zone=java.time.ZoneId.systemDefault()
+    fun day(t:Ticket)=java.time.Instant.ofEpochSecond(t.placed).atZone(zone).toLocalDate()
+    val days=m.past.groupBy(::day)
+    val today=java.time.LocalDate.now()
+    Column(Modifier.fillMaxSize()){
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            item("title"){ Title("Past orders","Finished, declined and cancelled orders, newest first.") }
+            if(days.isEmpty()) item("empty"){
+                if(m.loaded) Notice(R.drawable.orders_empty,"No past orders yet","Orders move here once they’re handed over or declined.")
+                else if(m.offline) Notice(R.drawable.no_connection,"No connection","Past orders will show when you’re back online.")
+                else Text("Getting your orders…",color=palette.muted)
+            }
+            days.forEach { (d,list)->
+                item(d.toString()){
+                    Text(if(d==today) "Today" else if(d==today.minusDays(1)) "Yesterday"
+                        else d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) "EEEE, d MMM" else "EEEE, d MMM yyyy",java.util.Locale.ENGLISH)),
+                        Modifier.padding(top=8.dp).semantics { heading() },fontSize=20.sp,fontWeight=FontWeight.Bold)
+                }
+                items(list,{it.id}){ t-> Box(Modifier.animateItem()){ Slip(t,{ Text(clock(t.placed),color=palette.muted) }){
+                    if(t.status=="Completed") Text("✓ Completed  ·  "+rm(t.total),color=palette.pandan,fontWeight=FontWeight.Bold)
+                    else Text(if(t.reason!=null) "✕ Declined  ·  "+t.reason else "✕ Cancelled",color=palette.sambal,fontWeight=FontWeight.Bold)
+                    t.riderName?.let { Text("Delivered by $it",color=palette.muted) }
+                    if(t.rating>0) Text("★ ${t.rating} from the customer",Modifier.semantics { contentDescription="${t.rating} out of 5 stars from the customer" })
+                } } }
+            }
+        }
+        Quiet("Back to menu",Modifier.fillMaxWidth().padding(18.dp,0.dp,18.dp,14.dp),back)
     }
 }
 private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"

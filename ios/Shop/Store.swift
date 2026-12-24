@@ -12,6 +12,8 @@ struct Ticket: Codable, Identifiable, Equatable {
     var riderName: String?, code: String?
     /// The time the shop gave itself, and when that runs out in seconds since 1970.
     var mins: Int?, due: Double?
+    /// The customer's stars, 0 without any, and why the shop declined it.
+    var rating: Int?, reason: String?
     var number: String { "#"+id.prefix(8) }
     var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
 }
@@ -72,6 +74,10 @@ struct Draft {
     var ready: [Ticket] {
         tickets.filter { $0.status == "Ready" || $0.status == "On the way" && $0.riderName == nil }.sorted { $0.placed < $1.placed }
     }
+
+    /// Finished, declined and cancelled orders, newest first.
+    // shortcut: every order comes with each update, send past ones in pages once a shop has thousands
+    var past: [Ticket] { tickets.filter { ["Completed","Cancelled"].contains($0.status) }.sorted { $0.placed > $1.placed } }
 
     init(box: UserDefaults = .standard) {
         self.box = box
@@ -202,7 +208,7 @@ struct Draft {
             offline = false
             let next = try await api.send("orders",seen:wait ? seen : "")
             guard start == revision else { return }
-            tickets = try JSONDecoder().decode([Ticket].self,from:next.data).filter { !["Completed","Cancelled"].contains($0.status) }
+            tickets = try JSONDecoder().decode([Ticket].self,from:next.data)
             seen = next.tag
             loaded = true
         } catch {

@@ -19,7 +19,9 @@ import java.io.ByteArrayOutputStream
     val name:String,val phone:String,val address:String,val note:String,val lines:List<Cook> = emptyList(),
     val riderName:String?=null,val code:String?=null,
     /** The time the shop gave itself, and when that runs out in seconds since 1970. */
-    val mins:Int=0,val due:Long?=null){
+    val mins:Int=0,val due:Long?=null,
+    /** The customer's stars, 0 without any, and why the shop declined it. */
+    val rating:Int=0,val reason:String?=null){
     val number get()="#"+id.take(8)
     val placed get()=java.time.OffsetDateTime.parse(created).toEpochSecond()
 }
@@ -56,6 +58,9 @@ class Store(app:Application):AndroidViewModel(app) {
     val cooking get()=tickets.filter { it.status=="Preparing" }.sortedBy { it.due?:it.placed }
     /** Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected. */
     val ready get()=tickets.filter { it.status=="Ready" || it.status=="On the way" && it.riderName==null }.sortedBy { it.placed }
+    /** Finished, declined and cancelled orders, newest first. */
+    // shortcut: every order comes with each update, send past ones in pages once a shop has thousands
+    val past get()=tickets.filter { it.status=="Completed" || it.status=="Cancelled" }.sortedByDescending { it.placed }
     /** False until the first answer, so the board never claims there are no orders before it knows. */
     var loaded by mutableStateOf(false)
         private set
@@ -214,7 +219,7 @@ class Store(app:Application):AndroidViewModel(app) {
             offline=false
             val next=api.send("orders",seen=if(wait) seen else "")
             if(start!=revision) return
-            tickets=api.json.decodeFromString<List<Ticket>>(next.text).filter { it.status!="Completed" && it.status!="Cancelled" }
+            tickets=api.json.decodeFromString<List<Ticket>>(next.text)
             seen=next.tag
             loaded=true
         } catch(e:CancellationException){ throw e }
