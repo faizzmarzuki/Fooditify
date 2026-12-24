@@ -29,9 +29,10 @@ import java.io.ByteArrayOutputStream
 /** A dish's sizes and extras while they are being changed. */
 data class Options(val dish:String,val sizes:List<Choice>,val extras:List<Choice>)
 
-/** A dish being written. The id stays the same until it is saved, so trying again cannot add it twice. */
-class Draft(val id:String,val name:String="",val detail:String="",val sen:Int=0,val photo:ByteArray?=null){
-    fun copy(name:String=this.name,detail:String=this.detail,sen:Int=this.sen,photo:ByteArray?=this.photo)=Draft(id,name,detail,sen,photo)
+/** A dish being written, or one being changed when it has old. The id stays the same until it is saved, so trying again cannot add it twice. */
+class Draft(val id:String,val name:String="",val detail:String="",val sen:Int=0,val photo:ByteArray?=null,val old:Dish?=null){
+    constructor(d:Dish):this(d.id,d.name,d.detail,d.price,null,d)
+    fun copy(name:String=this.name,detail:String=this.detail,sen:Int=this.sen,photo:ByteArray?=this.photo)=Draft(id,name,detail,sen,photo,old)
 }
 
 class Store(app:Application):AndroidViewModel(app) {
@@ -107,6 +108,11 @@ class Store(app:Application):AndroidViewModel(app) {
             put("id",d.id);put("name",d.name);put("detail",d.detail);put("price",d.sen)
             put("photo",java.util.Base64.getEncoder().encodeToString(d.photo))
         }
+    }
+    /** Saves the words, and the photo only if a new one was chosen. */
+    fun edit(d:Draft)=change(d.id){
+        put("item",d.id);put("name",d.name);put("detail",d.detail)
+        d.photo?.let { put("photo",java.util.Base64.getEncoder().encodeToString(it)) }
     }
     private fun change(done:String?,what:JsonObjectBuilder.()->Unit)=act {
         saved=null

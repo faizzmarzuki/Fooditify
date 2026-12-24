@@ -297,7 +297,7 @@ private struct Item: View {
         let sold = d.sold == true
         VStack(alignment:.leading,spacing:12) {
             HStack(spacing:12) {
-                Photo(id:d.id).frame(width:72,height:64).clipShape(RoundedRectangle(cornerRadius:15))
+                Photo(id:d.art).frame(width:72,height:64).clipShape(RoundedRectangle(cornerRadius:15))
                 VStack(alignment:.leading,spacing:3) {
                     Text(d.name).font(.title3.bold())
                     Text(rm(d.price))
@@ -315,9 +315,10 @@ private struct Item: View {
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.toggleStyle(.switch).tint(Color.pandan).frame(minHeight:48).disabled(m.busy)
             HStack(spacing:12) {
+                Quiet(label:"Edit details") { m.draft = Draft(d) }
                 Quiet(label:"Change price") { edit = true }
-                Quiet(label:"Sizes & extras") { m.options = Options(d) }
             }
+            Quiet(label:"Sizes & extras") { m.options = Options(d) }
             HStack(spacing:12) {
                 Button { ask = true } label: { Text("Remove").foregroundStyle(Color.sambal).frame(minHeight:48).contentShape(Rectangle()) }.disabled(m.busy)
                 if m.saved == d.id { Text("✓ Saved").bold().foregroundStyle(Color.pandan).transition(calm ? .opacity : .scale.combined(with:.opacity)) }
@@ -388,9 +389,9 @@ private struct NewDish: View {
         .init(get:{ m.draft?[keyPath:key] ?? none },set:{ m.draft?[keyPath:key] = $0 })
     }
     var body: some View {
-        let photo = m.draft?.photo.flatMap { NativeImage(data:$0) }
+        let photo = m.draft?.photo.flatMap { NativeImage(data:$0) }, old = m.draft?.old
         Page {
-            Text("New dish").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Text(old == nil ? "New dish" : "Edit dish").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             PhotosPicker(selection:$pick,matching:.images) {
                 VStack(spacing:12) {
                     ZStack {
@@ -404,9 +405,10 @@ private struct NewDish: View {
                                 #endif
                                 image.resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()
                             }.transition(calm ? .opacity : .scale(scale:0.9).combined(with:.opacity))
-                        } else { Art(name:"menu-empty").padding(12) }
+                        } else if let old { Photo(id:old.art) }
+                        else { Art(name:"menu-empty").padding(12) }
                     }.frame(height:200).clipShape(RoundedRectangle(cornerRadius:20)).accessibilityHidden(true)
-                    Text(photo == nil ? "Choose a photo" : "Change photo").fontWeight(.semibold).frame(maxWidth:.infinity,minHeight:52)
+                    Text(photo == nil && old == nil ? "Choose a photo" : "Change photo").fontWeight(.semibold).frame(maxWidth:.infinity,minHeight:52)
                         .overlay { Capsule().stroke(Color.muted,lineWidth:1) }
                 }.contentShape(Rectangle())
             }.buttonStyle(Press())
@@ -414,11 +416,16 @@ private struct NewDish: View {
                 TextField("Name",text:part(\.name,""))
                 TextField("Description (optional)",text:part(\.detail,""),axis:.vertical)
             }.modifier(Entry())
-            Text("Price, for example 1250 for RM 12.50").foregroundStyle(Color.muted)
-            Sen(label:"Price",sen:part(\.sen,0))
+            if old == nil {
+                Text("Price, for example 1250 for RM 12.50").foregroundStyle(Color.muted)
+                Sen(label:"Price",sen:part(\.sen,0))
+            }
         } controls: {
             let d = m.draft
-            Big(label:m.busy ? "Adding…" : "Add to menu",enabled:!m.busy && d?.photo != nil && d?.name.isEmpty == false && (d?.sen ?? 0) > 0) { if let d { m.add(d) } }
+            if let d, let old = d.old {
+                Big(label:m.busy ? "Saving…" : "Save",enabled:!m.busy && !d.name.trimmingCharacters(in:.whitespaces).isEmpty
+                    && (d.photo != nil || d.name != old.name || d.detail != old.detail)) { m.edit(d) }
+            } else { Big(label:m.busy ? "Adding…" : "Add to menu",enabled:!m.busy && d?.photo != nil && d?.name.isEmpty == false && (d?.sen ?? 0) > 0) { if let d { m.add(d) } } }
             Quiet(label:"Cancel") { m.draft = nil }
         }
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:m.draft?.photo)

@@ -109,7 +109,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
             if(out) Text("Unavailable",color=palette.sambal,fontWeight=FontWeight.Bold)
         }
         Box(Modifier.size(120.dp)){
-            Photo(i.id,Modifier.fillMaxSize().clip(Round).alpha(if(out) .45f else 1f))
+            Photo(i.art,Modifier.fillMaxSize().clip(Round).alpha(if(out) .45f else 1f))
             // On the menu one dish can be several lines, which only the bag can tell apart.
             val mine=if(line!=null) listOf(line) else if(m.bag.shop==s.id) m.lines.filter { it.dish.id==i.id } else emptyList()
             val pick=line?.pick?:Pick(i.id)
@@ -148,7 +148,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
     val scope=rememberCoroutineScope()
     ModalBottomSheet({m.choosing=null},sheetState=sheet,containerColor=palette.surface,contentColor=palette.ink){
         Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Photo(i.id,Modifier.fillMaxWidth().height(180.dp).clip(Round))
+            Photo(i.art,Modifier.fillMaxWidth().height(180.dp).clip(Round))
             Heading(i.name)
             if(i.detail!="") Text(i.detail,color=palette.muted)
             if(i.veg) Veg()

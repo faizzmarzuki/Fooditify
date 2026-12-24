@@ -26,8 +26,12 @@ struct Options {
     init(_ d: Dish) { dish = d.id; sizes = (d.sizes ?? []).map { Row(choice:$0) }; extras = (d.extras ?? []).map { Row(choice:$0) } }
 }
 
-/// A dish being written. The id stays the same until it is saved, so trying again cannot add it twice.
-struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, photo: Data? }
+/// A dish being written, or one being changed when it has old. The id stays the same until it is saved, so trying again cannot add it twice.
+struct Draft {
+    var id = UUID().uuidString, name = "", detail = "", sen = 0, photo: Data?, old: Dish?
+    init() {}
+    init(_ d: Dish) { id = d.id; name = d.name; detail = d.detail; old = d }
+}
 
 @MainActor final class Store: ObservableObject {
     // shortcut: the key sits in app preferences, move it to Keychain with phone sign-in (milestone step 5)
@@ -106,6 +110,12 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
     func remove(_ d: Dish) { change(nil,["remove":d.id]) }
     func add(_ d: Draft) {
         change(d.id,["add":["id":d.id,"name":d.name,"detail":d.detail,"price":d.sen,"photo":d.photo?.base64EncodedString() ?? ""]])
+    }
+    /// Saves the words, and the photo only if a new one was chosen.
+    func edit(_ d: Draft) {
+        var fields = ["item":d.id,"name":d.name,"detail":d.detail]
+        fields["photo"] = d.photo?.base64EncodedString()
+        change(d.id,fields)
     }
     private func change(_ done: String?,_ fields: [String:Any]) {
         act { [self] in

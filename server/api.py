@@ -57,23 +57,34 @@ def priced(sen):
     return sen
 
 
+def words(shop, dish, did):
+    """A dish's name and description, tidied. No two dishes on a menu share a name."""
+    require(isinstance(dish['name'], str) and isinstance(dish['detail'], str), 'Invalid dish')
+    name, detail = ' '.join(dish['name'].split()), ' '.join(dish['detail'].split())
+    require(1 <= len(name) <= 60, 'Enter a name of up to 60 letters')
+    require(len(detail) <= 200, 'Keep the description under 200 letters')
+    require(all(i['name'].lower() != name.lower() for i in shop['items'] if i['id'] != did), f'{name} is already on your menu')
+    return dict(name=name, detail=detail)
+
+
+def picture(data):
+    # shortcut: trusts invited shops on the photo's pixel size, check it before shops can sign themselves up
+    photo = base64.b64decode(data, validate=True)
+    require(photo.startswith(b'\xff\xd8\xff') and len(photo) <= 500000, 'Choose another photo')
+    return photo
+
+
 def add(db, shop, dish):
     """Put a new dish on the menu. The app picks the id, so a retry after a lost reply adds it once."""
     did = dish['id']
     require(re.fullmatch('[a-fA-F0-9-]{36}', did), 'Invalid dish')
     if any(i['id'] == did for i in shop['items']):
         return
-    require(isinstance(dish['name'], str) and isinstance(dish['detail'], str), 'Invalid dish')
-    name, detail = ' '.join(dish['name'].split()), ' '.join(dish['detail'].split())
-    require(1 <= len(name) <= 60, 'Enter a name of up to 60 letters')
-    require(len(detail) <= 200, 'Keep the description under 200 letters')
-    require(all(i['name'].lower() != name.lower() for i in shop['items']), f'{name} is already on your menu')
+    text = words(shop, dish, did)
     require(len(shop['items']) < 100, 'A menu can have up to 100 dishes')
-    # shortcut: trusts invited shops on the photo's pixel size, check it before shops can sign themselves up
-    photo = base64.b64decode(dish['photo'], validate=True)
-    require(photo.startswith(b'\xff\xd8\xff') and len(photo) <= 500000, 'Choose another photo')
+    photo = picture(dish['photo'])
     require(not db.execute('SELECT 1 FROM photos WHERE id=?', (did,)).fetchone(), 'Invalid dish')
-    shop['items'].append(dict(id=did, name=name, detail=detail, price=priced(dish['price'])))
+    shop['items'].append(dict(text, id=did, price=priced(dish['price'])))
     db.execute('INSERT INTO photos VALUES(?,?)', (did, photo))
 
 
@@ -294,15 +305,23 @@ def handle(db, route, key, body):
             if 'add' in body:
                 add(db, shop, body['add'])
             elif 'remove' in body:
-                left = [i for i in shop['items'] if i['id'] != body['remove']]
-                if len(left) < len(shop['items']):  # Only this shop's own photos.
-                    db.execute('DELETE FROM photos WHERE id=?', (body['remove'],))
-                shop['items'] = left
+                for i in shop['items']:  # Only this shop's own photos.
+                    if i['id'] == body['remove']:
+                        db.execute('DELETE FROM photos WHERE id=?', (i.get('photo', i['id']),))
+                shop['items'] = [i for i in shop['items'] if i['id'] != body['remove']]
             elif 'item' in body:
                 item = next((i for i in shop['items'] if i['id'] == body['item']), None)
                 require(item, 'This dish is no longer on your menu')
                 # Each is optional, so marking a dish sold out cannot undo a price changed elsewhere.
-                require(body.keys() & {'price', 'sold', 'sizes', 'veg'}, 'Nothing to change')
+                require(body.keys() & {'price', 'sold', 'sizes', 'veg', 'name'}, 'Nothing to change')
+                if 'name' in body:
+                    item.update(words(shop, body, item['id']))
+                    if 'photo' in body:
+                        # Apps keep a photo for good, so a new one gets a new id.
+                        photo = picture(body['photo'])
+                        db.execute('DELETE FROM photos WHERE id=?', (item.get('photo', item['id']),))
+                        item['photo'] = secrets.token_hex(16)
+                        db.execute('INSERT INTO photos VALUES(?,?)', (item['photo'], photo))
                 if 'sizes' in body:
                     sizes, extras = choices(body['sizes'], 6), choices(body['extras'], 20)
                     require(len(sizes) != 1, 'Add a second size, or remove the only one')
@@ -425,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith('/photo/') and self.command == 'GET':
                 with closing(sqlite3.connect(DB)) as db:
                     row = db.execute('SELECT data FROM photos WHERE id=?', (self.path[7:],)).fetchone()
-                # A dish keeps its photo for life, so apps can keep it too.
+                # A photo never changes under its id, so apps can keep it.
                 return self.reply(200, row[0], 'image/jpeg', cache='public, max-age=31536000, immutable') if row \
                     else self.reply(404, b'{"error":"No photo"}')
             size = int(self.headers.get('Content-Length', 0))

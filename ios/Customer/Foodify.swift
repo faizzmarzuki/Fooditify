@@ -347,7 +347,7 @@ struct Content: View {
                     if out { Text("Unavailable").bold().foregroundStyle(Color.sambal) }
                 }.multilineTextAlignment(.leading).frame(maxWidth:.infinity,minHeight:120,alignment:.topLeading).contentShape(Rectangle())
             }
-            Photo(id:i.id).frame(width:120,height:120).clipShape(RoundedRectangle(cornerRadius:20)).opacity(out ? 0.45 : 1)
+            Photo(id:i.art).frame(width:120,height:120).clipShape(RoundedRectangle(cornerRadius:20)).opacity(out ? 0.45 : 1)
                 .onTapGesture(perform:choose)
                 .overlay(alignment:.bottomTrailing) {
                     Stepper(name:i.name,n:mine.reduce(0) { $0+$1.n },

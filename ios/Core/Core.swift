@@ -5,6 +5,9 @@ struct Dish: Codable, Identifiable {
     let price: Int
     let sold: Bool?
     var veg: Bool? = nil
+    var photo: String? = nil
+    /// Its photo. The first one shares the dish's id, and each change gets a new one.
+    var art: String { photo ?? id }
     var sizes: [Choice]? = nil, extras: [Choice]? = nil
     var custom: Bool { sizes?.isEmpty == false || extras?.isEmpty == false }
     /// The least it can cost.

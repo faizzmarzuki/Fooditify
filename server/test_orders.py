@@ -136,6 +136,35 @@ class Orders(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call('menu', dict(shop='burger', item=dish['id'], sold=True), self.seller)
 
+    def test_edit_dish(self):
+        def fries():
+            return self.call('menu')[0]['items'][1]
+
+        def edit(user=self.seller, **data):
+            return self.call('menu', dict(dict(shop='burger', item='fries', name='Fries', detail=''), **data), user)
+
+        def photos():
+            with closing(sqlite3.connect(api.DB)) as db:
+                return db.execute('SELECT id,data FROM photos').fetchall()
+        one, two = (b'\xff\xd8\xff' + bytes(n) for n in (5, 6))
+        before = fries()
+        for bad in (dict(user=self.user), dict(name=' '), dict(name='double CHEDDAR stack'), dict(detail='x' * 201),
+                    dict(detail=None), dict(photo=''), dict(photo=base64.b64encode(b'<svg>').decode())):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, TypeError)):
+                edit(**bad)
+        self.assertEqual((fries(), photos()), (before, []))
+        edit(name=' Crinkle  fries ', detail=' Hot ')
+        self.assertEqual(fries(), dict(before, name='Crinkle fries', detail='Hot'))
+        edit(photo=base64.b64encode(one).decode())  # The dish's own name is not a clash.
+        first = fries()['photo']
+        edit(photo=base64.b64encode(two).decode())
+        self.assertNotEqual(fries()['photo'], first)
+        self.assertEqual(photos(), [(fries()['photo'], two)])
+        edit(name='Chips')
+        self.assertEqual(photos(), [(fries()['photo'], two)])
+        self.call('menu', dict(shop='burger', remove='fries'), self.seller)
+        self.assertEqual(photos(), [])
+
     def test_options(self):
         menu = dict(shop='burger', item='burger', sizes=[dict(name=' Single ', price=0), dict(name='Double', price=600)],
                     extras=[dict(name='Cheese', price=200), dict(name='Egg', price=150)])

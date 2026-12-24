@@ -3,7 +3,9 @@ package my.foodify.core
 import kotlinx.serialization.Serializable
 
 @Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false,val veg:Boolean=false,
-    val sizes:List<Choice> = emptyList(),val extras:List<Choice> = emptyList()){
+    val sizes:List<Choice> = emptyList(),val extras:List<Choice> = emptyList(),val photo:String?=null){
+    /** Its photo. The first one shares the dish's id, and each change gets a new one. */
+    val art get()=photo?:id
     val custom get()=sizes.isNotEmpty() || extras.isNotEmpty()
     /** The least it can cost. */
     val from get()=price+(sizes.minOfOrNull { it.price }?:0)

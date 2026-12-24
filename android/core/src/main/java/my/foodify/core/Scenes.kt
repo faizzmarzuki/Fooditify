@@ -28,7 +28,8 @@ private val photos=mapOf("burger" to R.drawable.burger,"pizza" to R.drawable.piz
     "salad" to R.drawable.salad,"rice" to R.drawable.rice,"pasta" to R.drawable.pasta,"ramen" to R.drawable.ramen)
 private val fetched=object:LruCache<String,Bitmap>(32 shl 20){ override fun sizeOf(key:String,value:Bitmap)=value.byteCount }
 /** A photo that ships with the app, or one a shop added, which is kept on the phone after the first look. */
-@Composable fun Photo(id:String,modifier:Modifier){
+@Composable fun Photo(id:String,modifier:Modifier)=key(id){ Picture(id,modifier) }
+@Composable private fun Picture(id:String,modifier:Modifier){
     photos[id]?.let { return Image(painterResource(it),null,modifier,contentScale=ContentScale.Crop) }
     val folder=LocalContext.current.cacheDir
     val photo by produceState(fetched[id],id){

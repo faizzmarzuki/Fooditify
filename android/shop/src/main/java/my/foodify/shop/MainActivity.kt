@@ -227,7 +227,7 @@ private val names=listOf("New","Cooking","Ready")
             Text("${claim.number} · until ${claim.day}",color=palette.muted)
         }
         if(old==null && claim==null) Text("In Malaysia, only certified restaurants can be called halal. Customers see it once we’ve checked your certificate.",color=palette.muted)
-        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Quiet(if(claim!=null) "Change details" else if(old!=null) "Renew" else "Add certificate"){
                 if(claim!=null){ number=claim.number;until=claim.until }
                 edit=true
@@ -267,7 +267,7 @@ private val names=listOf("New","Cooking","Ready")
     val dim by animateFloatAsState(if(d.sold) .45f else 1f,Motion.settle(),label="dim")
     Panel {
         Row(Modifier.graphicsLayer { alpha=dim },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            Photo(d.id,Modifier.size(72.dp,64.dp).clip(Round))
+            Photo(d.art,Modifier.size(72.dp,64.dp).clip(Round))
             Column {
                 Text(d.name,fontSize=19.sp,fontWeight=FontWeight.Bold)
                 Text(rm(d.price),fontSize=17.sp)
@@ -285,7 +285,8 @@ private val names=listOf("New","Cooking","Ready")
             Column(Modifier.weight(1f)){ Text("Vegetarian",fontWeight=FontWeight.Bold);Text("No meat, poultry or seafood",fontSize=14.sp,color=palette.muted) }
             Switch(d.veg,null,enabled=!m.busy)
         }
-        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Quiet("Edit details"){ m.draft=Draft(d) }
             Quiet("Change price"){ edit=true }
             Quiet("Sizes & extras"){ m.options=Options(d.id,d.sizes,d.extras) }
             TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
@@ -303,20 +304,22 @@ private val names=listOf("New","Cooking","Ready")
     val open={ choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     BackHandler { m.draft=null }
     Page({
-        Big(if(m.busy) "Adding…" else "Add to menu",!m.busy && d.photo!=null && d.name.isNotBlank() && d.sen>0){ m.add(d) }
+        if(d.old!=null) Big(if(m.busy) "Saving…" else "Save",!m.busy && d.name.isNotBlank() && (d.photo!=null || d.name!=d.old.name || d.detail!=d.old.detail)){ m.edit(d) }
+        else Big(if(m.busy) "Adding…" else "Add to menu",!m.busy && d.photo!=null && d.name.isNotBlank() && d.sen>0){ m.add(d) }
         Quiet("Cancel",Modifier.fillMaxWidth()){ m.draft=null }
     }){
-        Heading("New dish")
+        Heading(if(d.old==null) "New dish" else "Edit dish")
         val photo=remember(d.photo){ d.photo?.let { BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap() } }
         AnimatedContent(photo,Modifier.fillMaxWidth().height(200.dp).clip(Round).background(palette.cream).clickable(onClickLabel="Choose a photo",onClick=open),
             transitionSpec={ (scaleIn(Motion.settle(),.9f)+fadeIn()) togetherWith fadeOut() },label="photo"){
             if(it!=null) Image(it,"Your photo",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            else if(d.old!=null) Photo(d.old.art,Modifier.fillMaxSize())
             else Image(painterResource(R.drawable.menu_empty),null,Modifier.fillMaxSize().padding(12.dp))
         }
-        Quiet(if(photo==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),open)
+        Quiet(if(photo==null && d.old==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),open)
         Entry("Name",d.name,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(name=it.take(60)) }
         Entry("Description (optional)",d.detail,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(detail=it.take(200)) }
-        Sen("Price, for example 1250 for RM 12.50",d.sen){ m.draft=d.copy(sen=it) }
+        if(d.old==null) Sen("Price, for example 1250 for RM 12.50",d.sen){ m.draft=d.copy(sen=it) }
     }
 }
 @Composable private fun Choices(m:Store,d:Dish,o:Options){
