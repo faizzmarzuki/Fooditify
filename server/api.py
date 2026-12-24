@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-MENU = ROOT.parent / 'android/app/src/main/assets/menu.json'
+MENU = ROOT.parent / 'android/core/src/main/assets/menu.json'
 DB = os.getenv('FOODIFY_DB', str(ROOT / 'foodify.sqlite'))
 ADMIN = os.getenv('FOODIFY_ADMIN') or secrets.token_urlsafe(32)
 SHOPS = {s['id']: s for s in json.loads(MENU.read_text())}
@@ -35,6 +35,8 @@ def initialize():
         CREATE INDEX IF NOT EXISTS buyer ON orders(owner);
         CREATE TABLE IF NOT EXISTS shops
         (id TEXT PRIMARY KEY, data TEXT, seller TEXT);
+        CREATE TABLE IF NOT EXISTS riders
+        (id TEXT PRIMARY KEY, data TEXT, key TEXT UNIQUE);
         """)
         for sid, shop in SHOPS.items():
             db.execute('INSERT OR IGNORE INTO shops VALUES(?,?,?)',
@@ -69,6 +71,72 @@ def checkout(body, shop):
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
 
+def view(db, order, role):
+    """The parts of an order this role may see."""
+    seen = dict(order)
+    if role != 'staff':
+        # The shop shows the code; the rider types it in to prove they are at the counter.
+        seen.pop('code', None)
+    if role == 'rider' and order['status'] == 'Completed':
+        for k in ('name', 'phone', 'address', 'note'):
+            seen.pop(k)
+    if role != 'rider' and order.get('rider'):
+        rider = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (order['rider'],)).fetchone()[0])
+        seen['riderName'] = rider['name']
+        if order['status'] == 'On the way' and 'lat' in rider:
+            seen.update(lat=rider['lat'], lng=rider['lng'])
+    return seen
+
+
+def trips(db, rider):
+    return [json.loads(r[0]) for r in db.execute(
+        "SELECT data FROM orders WHERE json_extract(data,'$.rider')=? ORDER BY rowid DESC", (rider,))]
+
+
+def active(db, rider):
+    return any(o['status'] != 'Completed' for o in trips(db, rider))
+
+
+def ride(db, route, rider, body):
+    """Routes for a signed-in rider."""
+    me = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (rider,)).fetchone()[0])
+    if route == 'GET /shift':
+        return me
+    if route == 'GET /orders':
+        return [view(db, o, 'rider') for o in trips(db, rider)]
+    if route == 'POST /shift':
+        require(type(body['online']) is bool, 'Choose online or offline')
+        require(body['online'] or not active(db, rider), 'Finish your delivery before going offline')
+        me = dict(id=rider, name=me['name'], online=body['online'])
+        if body['online'] and 'lat' in body:
+            place = body['lat'], body['lng']
+            require(all(type(n) in (int, float) for n in place)
+                    and abs(place[0]) <= 90 and abs(place[1]) <= 180, 'Invalid location')
+            me.update(lat=place[0], lng=place[1])
+        db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), rider))
+        return me
+    if route == 'GET /offers':
+        # No customer details until the rider accepts.
+        return [{k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}
+                for o in (json.loads(r[0]) for r in db.execute('SELECT data FROM orders ORDER BY rowid'))
+                if waiting(o)] if me['online'] else []
+    require(route == 'POST /accept', 'Access denied')
+    row = db.execute('SELECT data FROM orders WHERE id=?', (body['id'],)).fetchone()
+    require(row, 'This delivery is no longer available')
+    order = json.loads(row[0])
+    if order.get('rider') != rider:
+        require(me['online'], 'Go online first')
+        require(waiting(order), 'This delivery is no longer available')
+        require(not active(db, rider), 'Finish your current delivery first')
+        order.update(rider=rider, code=f'{secrets.randbelow(10000):04}')
+        db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), order['id']))
+    return view(db, order, 'rider')
+
+
+def waiting(order):
+    return not order['pickup'] and not order.get('rider') and order['status'] in ('Preparing', 'Ready')
+
+
 def handle(db, route, key, body):
     if route == 'GET /menu':
         return [json.loads(r[0]) for r in db.execute('SELECT data FROM shops ORDER BY rowid')]
@@ -79,14 +147,32 @@ def handle(db, route, key, body):
         db.execute('BEGIN IMMEDIATE')
     seller = db.execute('SELECT id FROM shops WHERE seller=?', (owner,)).fetchone()
     staff = admin or seller
+    found = db.execute('SELECT id FROM riders WHERE key=?', (owner,)).fetchone()
+    rider = found[0] if found else ''
+    role = 'staff' if staff else 'rider' if rider else 'buyer'
+    if rider and route != 'POST /update' and route != 'POST /release':
+        return ride(db, route, rider, body)
     if route == 'GET /staff':
         require(staff, 'Invalid staff key')
         return dict(admin=admin, shop='' if admin else seller[0])
     if route == 'GET /orders':
         clause, args = ('', ()) if admin else (
             (' WHERE shop=?', seller) if seller else (' WHERE owner=?', (owner,)))
-        return [json.loads(r[0]) for r in db.execute(
+        return [view(db, json.loads(r[0]), role) for r in db.execute(
             'SELECT data FROM orders' + clause + ' ORDER BY rowid DESC', args)]
+    if route == 'POST /rider':
+        # A known id gets a new key, which revokes the old one.
+        require(admin, 'Access denied')
+        token = secrets.token_urlsafe(32)
+        if 'rider' in body:
+            done = db.execute('UPDATE riders SET key=? WHERE id=?', (digest(token), body['rider']))
+            require(done.rowcount, 'Unknown rider')
+            return dict(rider=body['rider'], token=token)
+        require(isinstance(body['name'], str) and 1 <= len(body['name'].strip()) <= 60, 'Enter the rider name')
+        rid = secrets.token_hex(8)
+        me = dict(id=rid, name=body['name'].strip(), online=False)
+        db.execute('INSERT INTO riders VALUES(?,?,?)', (rid, json.dumps(me), digest(token)))
+        return dict(rider=rid, token=token)
     if route == 'POST /assign':
         require(admin and body['shop'] in SHOPS, 'Access denied')
         token = secrets.token_urlsafe(32)
@@ -112,16 +198,23 @@ def handle(db, route, key, body):
         old = db.execute('SELECT owner,data,request FROM orders WHERE id=?', (oid,)).fetchone()
         if old:
             require(old[0] == owner and old[2] == req, 'Order changed. Check order history.')
-            return json.loads(old[1])
+            return view(db, json.loads(old[1]), role)
         order = checkout(body, shop)
         db.execute('INSERT INTO orders VALUES(?,?,?,?,?)', (oid, owner, sid, json.dumps(order), req))
         return order
-    require(route == 'POST /update', 'Unknown route')
+    require(route in ('POST /update', 'POST /release'), 'Unknown route')
     row = db.execute('SELECT owner,shop,data FROM orders WHERE id=?', (body['id'],)).fetchone()
-    require(row and (row[0] == owner or admin or seller == (row[1],)), 'Access denied')
+    require(row, 'Access denied')
     order = json.loads(row[2])
+    carrier = order.get('rider', '')
+    mine = bool(rider) and carrier == rider
+    require(row[0] == owner or admin or seller == (row[1],) or mine, 'Access denied')
     stage = order['status']
-    if 'rating' in body:
+    if route == 'POST /release':
+        # Riders can hand a trip back before pickup. After that only an admin can.
+        require(carrier and stage != 'Completed' and (admin or mine and stage != 'On the way'), 'Access denied')
+        del order['rider'], order['code']
+    elif 'rating' in body:
         require(owner == row[0] and stage == 'Completed' and type(body['rating']) is int
                 and 1 <= body['rating'] <= 5, 'Rating unavailable')
         order['rating'] = body['rating']
@@ -129,11 +222,16 @@ def handle(db, route, key, body):
         order['status'] = 'Cancelled'
     else:
         steps = [s for s in STEPS if not order['pickup'] or s != 'On the way']
-        require(staff and stage in steps[:-1] and body['status'] == steps[steps.index(stage)+1],
+        require((staff or mine) and stage in steps[:-1] and body['status'] == steps[steps.index(stage)+1],
                 'Status changed. Refresh orders.')
+        if carrier:
+            carrying = body['status'] in ('On the way', 'Completed')
+            require(mine == carrying, 'Only the assigned rider can do this' if carrying else 'Only the shop can do this')
+            # shortcut: wrong codes are not counted, add an attempt limit before a public pilot
+            require(body['status'] != 'On the way' or body.get('code') == order['code'], 'Check the pickup code')
         order['status'] = body['status']
     db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), body["id"]))
-    return order
+    return view(db, order, role)
 
 
 class Handler(BaseHTTPRequestHandler):

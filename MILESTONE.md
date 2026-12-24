@@ -1,0 +1,184 @@
+# Milestone: Foodify as three native apps
+
+Goal: a customer orders, a shop cooks and a rider delivers, each in their own native app on iOS and Android, with the polish people expect from Uber Eats, GrabFood and DoorDash.
+
+See it moving: open `design/index.html` through any local web server, for example `python3 -m http.server --directory design`. One order runs through all three apps. Artwork is in `design/illustrations/`.
+
+## Where the project is today (24 December 2026)
+
+| Area | Exists | Missing |
+|---|---|---|
+| Customer app | SwiftUI and Compose apps: browse, bag, checkout, order status, rating | Live map, dish options, online payment, accounts, push, transitions |
+| Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
+| Rider app | Native apps with a welcome screen only, plus server support for trips | Every rider screen, dispatch, earnings |
+| Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Live updates, accounts, hosting |
+| Motion | Shared springs in both cores, used only on the welcome screens and Android panels | Everything in the motion table below |
+
+Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
+
+## Brand
+
+**Colour: Mango.** GrabFood is green, foodpanda pink and ShopeeFood orange-red, so yellow is the open lane in Malaysia. It also suits the existing brown wordmark.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| mango | `#FFB81C` | `#FFB81C` | Main buttons, active tab, brand fields. Text on it is always ink, never white (white is only 1.7:1) |
+| ink | `#2E1F00` | `#FFF3D6` | Text (16:1 on white) |
+| muted | `#6E5C40` | `#C9B793` | Secondary text (6.4:1 on white) |
+| surface | `#FFFFFF` | `#1D1505` | Screens. White lets food photos lead; cream is no longer the page background |
+| cream | `#FFF6E0` | `#2C210C` | Quiet panels |
+| cocoa | `#523700` | `#FFEFC7` | Wordmark |
+| sambal | `#D7371B` | `#FF7A5C` | Promotions, errors, cancel |
+| pandan | `#1B7F47` | `#5CC98A` | Success, free delivery, open |
+
+App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Never show state by colour alone.
+
+**Type:** Plus Jakarta Sans (open licence), ExtraBold for headings. Support the system text-size setting on both platforms.
+
+**Illustrations:** one cast of people, the smiling bag and the red scooter. Change `design/illustrations/build.py` and rerun it to add a scene in the same style.
+
+| File | Where it goes |
+|---|---|
+| delivery-hero | Welcome screen, store listing, posters, social |
+| shop-kitchen | Customer: food is being cooked. Shop: onboarding |
+| doorstep-handover | Customer: rider has arrived |
+| order-delivered | Customer: delivered and rate |
+| track-order | Onboarding, location permission |
+| empty-bag | Empty bag and no search results |
+| no-connection | Offline |
+| rider-waiting | Rider: offline and onboarding |
+| shop-open | Shop: open with no orders yet |
+| icon-customer, icon-shop, icon-rider | Masters for the app icons |
+
+## The work
+
+### 1. Foundation
+
+- [ ] Commit the current native rewrite, which is staged but has never been committed.
+- [ ] Decide the public name (see Decisions).
+- [ ] Install Xcode. This Mac has only the command line tools, so the iOS app has not been built here for a phone or simulator.
+- [x] Split each project into three apps and one shared core: `ios/{Customer,Shop,Rider,Core}` and `android/{customer,shop,rider,core}`. Core holds models, networking, colours, type, springs and shared controls.
+- [x] Keep the ID `my.foodify.app`. Add `my.foodify.shop` and `my.foodify.rider`.
+- [x] Server: add a rider role, assignment, a pickup code and rider location. Once a rider is assigned, only they can mark the order picked up or delivered.
+- [ ] Server: replace the 8-second polling with live updates.
+- [x] Add the design tokens and illustrations to both cores, light and dark.
+- [ ] Bundle Plus Jakarta Sans in both cores. The apps use the system font until then.
+- [ ] Limit wrong pickup-code attempts.
+
+**Done when** all six apps launch showing the shared design, and server tests prove a rider cannot read or change another rider's order.
+
+### 2. Customer app
+
+- [ ] Welcome, location permission, sign in, address search with a map pin.
+- [ ] Home: address bar, search, category photos, offers, shop rows, skeleton loading.
+- [ ] Shop page: collapsing photo header, sticky menu sections, search in menu, closed state.
+- [ ] Dish sheet: options, quantity, note.
+- [ ] Bag and checkout: edit, delivery or pickup, promo, fees in plain sight, payment method.
+- [ ] Live tracking: cooking, rider on map, arrival, call or message rider, cancel while allowed.
+- [ ] Delivered: rate shop and rider, reorder, receipt, get help.
+- [ ] iOS Live Activity and Android ongoing notification for the current order.
+- [ ] Empty, offline, error and sold-out states.
+
+**Done when** a first-time user can order without help on both platforms, and every screen matches its motion row.
+
+### 3. Shop app
+
+- [ ] Sign in, open and pause, opening hours.
+- [ ] Incoming order that rings until answered, with accept, choose prep time, or decline with a reason.
+- [ ] Order board: new, cooking, ready. Phone and tablet layouts.
+- [ ] Pickup code handover and rider arrival notice.
+- [ ] Menu editing: photo, price, options, sold out.
+- [ ] Today's sales and past orders.
+- [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
+
+**Done when** a shop can run a full service without the web desk, and an order still rings with the phone locked.
+
+### 4. Rider app
+
+- [ ] Sign up with document upload and approval status.
+- [ ] Go online and offline, with location shared only while online.
+- [ ] Offer card: pay, distance, pickup and drop-off, countdown, accept or decline.
+- [ ] Trip: navigate to shop, enter pickup code, navigate to customer, proof of delivery.
+- [ ] Earnings by trip, day and week.
+- [ ] Problems: shop closed, customer unreachable, breakdown, emergency contact.
+- [ ] Large controls that work one-handed, and strong contrast in sunlight.
+- [ ] Dispatch: offer to the nearest online rider, then the next after a timeout. Tell the shop if nobody accepts.
+
+**Done when** a real rider completes a trip on a real phone, including a lost signal midway, and nobody else can see their location after delivery.
+
+### 5. Make it real
+
+- [ ] Hosted HTTPS service, managed database, backups, staging copy.
+- [ ] Phone sign-in for all three roles. Tokens in Keychain and Keystore, not preferences.
+- [ ] Payments and refunds through a provider. Cash stays available.
+- [ ] Push notifications on both platforms.
+- [ ] Maps, address search and routing provider.
+- [ ] Admin: approve shops and riders, handle refunds and disputes.
+- [ ] Privacy policy, data deletion, retention limits, security review.
+- [ ] Crash reporting and alerts.
+
+**Done when** a paid order placed on mobile data is delivered, refunded in a test, and restored from backup.
+
+### 6. Pilot and launch
+
+- [ ] Small pilot in one neighbourhood with a few shops and riders before any wide marketing.
+- [ ] Check with screen readers, largest text, reduced motion and older phones.
+- [ ] Store listings for all apps: icons, screenshots, short video, English and Bahasa Malaysia.
+- [ ] Launch kit from the illustration set: posters, shop window sticker, rider bag, social posts.
+- [ ] Review pilot numbers, fix the top problems, then launch.
+
+**Done when** pilot orders arrive on time, problems have an owner, and both stores approve the apps.
+
+## Motion
+
+Motion shows cause and effect. It never delays a tap.
+
+| Spring | Feel | SwiftUI | Compose |
+|---|---|---|---|
+| snap | Buttons, toggles | `.spring(response: 0.3, dampingFraction: 0.8)` | `spring(0.8f, 440f)` |
+| settle | Screens, sheets | `.spring(response: 0.45, dampingFraction: 0.85)` | `spring(0.85f, 195f)` |
+| pop | Rewards, badges | `.spring(response: 0.5, dampingFraction: 0.6)` | `spring(0.6f, 158f)` |
+
+| App | Screen | What moves |
+|---|---|---|
+| Customer | Welcome | Wheels turn, road passes, rider bobs. Pauses off screen |
+| Customer | Home | Skeleton fades to content, rows settle in order, cards press under the finger |
+| Customer | Shop | The tapped photo grows into the header. Header collapses with scroll |
+| Customer | Dish sheet | Sheet follows the finger and springs to rest. Price counts as options change |
+| Customer | Add to bag | Dish arcs into the bag bar, which bounces. Light haptic |
+| Customer | Bag | Rows close the gap when removed. Total rolls |
+| Customer | Placing order | Button shrinks to progress, then a tick. Only after the server confirms |
+| Customer | Cooking | Steam rises, progress fills to the shop's real status |
+| Customer | Live map | Rider glides between GPS points, turns with the road, slows at corners. Travelled route clears |
+| Customer | Delivered | Bag drops and squashes, confetti once, stars pop in turn. Success haptic |
+| Shop | Open, waiting | Shop sign sways slowly |
+| Shop | New order | Ticket drops in, countdown ring empties, sound and haptic repeat until answered |
+| Shop | Cooking | Ticket moves to its column, timer ring fills, wok steams |
+| Shop | Ready | Pickup code flips in. Ticket slides off when collected |
+| Shop | Menu edit | Row dims when sold out, saved tick appears after confirmation |
+| Rider | Go online | Slider follows the finger, springs back if released early |
+| Rider | Waiting | Radar pulse around the rider |
+| Rider | Offer | Card rises, countdown bar drains, slide to accept |
+| Rider | Trip | Map follows and turns with the rider. Next step slides in |
+| Rider | Delivered | Earnings count up once |
+| All | Loading, error, empty | Skeletons after 300 ms. Errors shake once. Illustrations drift gently |
+
+Rules for every screen:
+
+- Reduced motion on: replace movement with a short fade. Nothing loops.
+- Never animate a success the server has not confirmed.
+- A new tap interrupts a running animation.
+- Hold the phone's full refresh rate on a mid-range Android phone. Remove the effect if it drops frames.
+- Use built-in tools first: `matchedGeometryEffect`, `TimelineView` and `sensoryFeedback` on iOS; `SharedTransitionLayout`, `AnimatedContent` and `animateItem` on Android.
+- Follow familiar delivery-app patterns. Do not copy another company's artwork, icons or wording.
+
+## Decisions for you
+
+1. **Name.** Other delivery apps are already called Foodify, including one in Zambia, one in Romania, and a "Foodify Driver" on Google Play. Check trademarks and store availability before spending on marketing. The artwork does not depend on the name.
+2. **Riders.** Your own riders, or each shop's riders? The plan assumes your own.
+3. **Payment provider.** Needs a Malaysian business account. FPX and e-wallets matter as much as cards here.
+4. **Pilot area.** One neighbourhood where shops and riders are close together.
+
+## Not in this milestone
+
+Subscriptions, group orders, groceries, adverts, loyalty points, several shops in one bag. Add them after the pilot shows demand.

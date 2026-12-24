@@ -83,3 +83,103 @@ class Orders(unittest.TestCase):
         self.call('assign', dict(shop='burger'), api.ADMIN)
         with self.assertRaises(ValueError):
             self.call('menu', item, self.seller)
+
+    def rider(self, online=True):
+        key = self.call('rider', dict(name='Aina'), api.ADMIN)['token']
+        if online:
+            self.call('shift', dict(online=True, lat=3.147, lng=101.711), key)
+        return key
+
+    def cooking(self, **change):
+        order = dict(self.order, id=str(uuid.uuid4()), **change)
+        self.call('orders', order)
+        self.call('update', dict(id=order['id'], status='Preparing'), self.seller)
+        return order['id']
+
+    def test_rider_trip(self):
+        rider, oid = self.rider(), self.cooking()
+        offer = self.call('offers', user=rider)
+        self.assertEqual([o['id'] for o in offer], [oid])
+        self.assertFalse({'name', 'phone', 'address', 'note'} & set(offer[0]))
+        trip = self.call('accept', dict(id=oid), rider)
+        self.assertEqual(self.call('accept', dict(id=oid), rider), trip)
+        self.assertEqual(trip['address'], 'Unit 7, KLCC')
+        self.assertEqual(self.call('offers', user=rider), [])
+        for hidden in (trip, self.call('orders')[0], self.call('orders', user=rider)[0]):
+            self.assertNotIn('code', hidden)
+        self.assertNotIn('lat', self.call('orders')[0])
+        away = dict(id=oid, status='On the way')
+        with self.assertRaises(ValueError):
+            self.call('update', dict(id=oid, status='Ready'), rider)
+        self.call('update', dict(id=oid, status='Ready'), self.seller)
+        code = self.call('orders', user=self.seller)[0]['code']
+        for user, body in [(self.seller, dict(away, code=code)), (api.ADMIN, dict(away, code=code)),
+                           (self.user, dict(away, code=code)), (rider, away),
+                           (rider, dict(away, code='wrong'))]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.call('update', body, user)
+        self.call('update', dict(away, code=code), rider)
+        self.assertEqual(self.call('orders')[0]['lat'], 3.147)
+        with self.assertRaisesRegex(ValueError, 'Finish'):
+            self.call('shift', dict(online=False), rider)
+        with self.assertRaises(ValueError):
+            self.call('release', dict(id=oid), rider)
+        with self.assertRaises(ValueError):
+            self.call('update', dict(id=oid, status='Completed'), self.seller)
+        self.call('update', dict(id=oid, status='Completed'), rider)
+        self.assertNotIn('lat', self.call('orders')[0])
+        self.assertNotIn('phone', self.call('orders', user=rider)[0])
+        self.assertEqual(self.call('update', dict(id=oid, rating=5))['rating'], 5)
+        self.assertNotIn('lat', self.call('shift', dict(online=False), rider))
+
+    def test_rider_isolation(self):
+        first, second, oid = self.rider(), self.rider(), self.cooking()
+        self.call('accept', dict(id=oid), first)
+        self.assertEqual(self.call('orders', user=second), [])
+        self.assertEqual(self.call('offers', user=second), [])
+        for path, body in [('accept', dict(id=oid)), ('release', dict(id=oid)),
+                           ('update', dict(id=oid, status='Ready')), ('update', dict(id=oid, rating=1)),
+                           ('assign', dict(shop='burger')), ('rider', dict(name='X')),
+                           ('menu', dict(shop='burger', closed=True)), ('orders', self.order)]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.call(path, body, second)
+        for user in (self.user, self.seller):
+            for path, body in [('rider', dict(name='X')), ('accept', dict(id=oid)),
+                               ('release', dict(id=oid)), ('shift', dict(online=True))]:
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    self.call(path, body, user)
+
+    def test_rider_race(self):
+        riders, oid = [self.rider() for _ in range(4)], self.cooking()
+
+        def accept(key):
+            try:
+                return self.call('accept', dict(id=oid), key)
+            except ValueError:
+                return None
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(sum(map(bool, pool.map(accept, riders))), 1)
+
+    def test_rider_limits(self):
+        off, on = self.rider(online=False), self.rider()
+        one, two = self.cooking(), self.cooking()
+        self.cooking(pickup=True, total=2040)
+        self.assertEqual(self.call('offers', user=off), [])
+        self.assertEqual({o['id'] for o in self.call('offers', user=on)}, {one, two})
+        with self.assertRaisesRegex(ValueError, 'online'):
+            self.call('accept', dict(id=one), off)
+        self.call('accept', dict(id=one), on)
+        with self.assertRaisesRegex(ValueError, 'current'):
+            self.call('accept', dict(id=two), on)
+        self.call('release', dict(id=one), on)
+        self.call('accept', dict(id=two), on)
+        for place in [dict(lat=91, lng=0), dict(lat='3', lng=0), dict(lat=float('nan'), lng=0)]:
+            with self.subTest(place=place), self.assertRaises(ValueError):
+                self.call('shift', dict(online=True, **place), on)
+
+    def test_rider_key_replaced(self):
+        made = self.call('rider', dict(name='Aina'), api.ADMIN)
+        fresh = self.call('rider', dict(rider=made['rider']), api.ADMIN)['token']
+        self.assertEqual(self.call('shift', user=fresh)['name'], 'Aina')
+        with self.assertRaises(ValueError):
+            self.call('shift', user=made['token'])

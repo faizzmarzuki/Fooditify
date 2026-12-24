@@ -9,7 +9,7 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1
 </style>
 <header><h1><b>Foodify</b> / Restaurant desk</h1>
 <form><input type=password placeholder="Staff key" required><button>Sign in</button></form>
-<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button onclick="location.reload()">Sign out</button></div>
+<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button id="rider" hidden>Add a rider</button><button onclick="location.reload()">Sign out</button></div>
 </header>
 <div role=alert></div><main><section></section><aside></aside></main>
 <script>
@@ -29,7 +29,7 @@ $('form').onsubmit=async e=>{
  try{
  token=$('input').value.trim();role=await api('staff')
  for(const s of await api('menu'))if(role.admin||role.shop===s.id)el(picker,'option',s.name).value=s.id
- $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=!role.admin
+ $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=$('#rider').hidden=!role.admin
  await refresh()
  timer=setInterval(()=>orders().catch(error),7000)
  }catch(e){error(e)}
@@ -39,6 +39,10 @@ $('#assign').onclick=async()=>{
  if(confirm('Replace the current seller key for this restaurant?'))try{
  prompt('Copy this key now. It will only be shown once.',(await api('assign',{shop:picker.value})).token)
  }catch(e){error(e)}
+}
+$('#rider').onclick=async()=>{
+ const name=prompt('Rider name')
+ if(name)try{prompt('Copy this rider key now. It will only be shown once.',(await api('rider',{name})).token)}catch(e){error(e)}
 }
 async function orders(){
  const all=await api('orders'),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
@@ -53,7 +57,11 @@ async function orders(){
  if(o.note)el(card,'p',o.note)
  if(o.rating)el(card,'p',o.rating+' / 5 stars')
  const next={Received:'Preparing',Preparing:'Ready',Ready:o.pickup?'Completed':'On the way','On the way':'Completed'}[o.status]
- if(next)act(card,'Mark '+next,()=>api('update',{id:o.id,status:next}))
+ if(o.rider){
+ el(card,'p','Rider: '+o.riderName+' · Pickup code '+o.code)
+ if(role.admin&&o.status!=='Completed')act(card,'Remove rider',()=>api('release',{id:o.id}))
+ }
+ if(next&&!(o.rider&&['On the way','Completed'].includes(next)))act(card,'Mark '+next,()=>api('update',{id:o.id,status:next}))
  if(o.status==='Received')act(card,'Decline',()=>confirm('Decline this order?')&&api('update',{id:o.id,status:'Cancelled'}))
  }
 }

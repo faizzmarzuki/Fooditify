@@ -1,32 +1,58 @@
 # Foodify
 
-Native Android (Kotlin and Jetpack Compose) and iOS (SwiftUI) customers share a local Python 3.9+ and SQLite service. Staff manage restaurants through a responsive browser dashboard. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
+Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. The customer app works today. The shop and rider apps open to a welcome screen until their own screens are built, so staff manage restaurants through a responsive browser dashboard. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
 
 The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`.
 
-## Navigation and preview
+## Layout
+
+| | Customer | Shop | Rider | Shared |
+|---|---|---|---|---|
+| Android | `android/customer` | `android/shop` | `android/rider` | `android/core` |
+| iOS | `ios/Customer` | `ios/Shop` | `ios/Rider` | `ios/Core` |
+| App ID | `my.foodify.app` | `my.foodify.shop` | `my.foodify.rider` | |
+
+The shared folders hold models, networking, colors, springs, controls and artwork. iOS also bundles the menu and photos from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`; edit that and rerun it, not the exported files.
+
+## Customer navigation and preview
 
 The three tabs are Explore, Orders and Profile. Explore has a Saved shortcut next to Around you. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. The progress bars on Orders reflect changes from the staff desk.
 
-Open **Foodify-tour.html** beside this folder to step through six SwiftUI renders without running a service. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
+**Foodify-tour.html** beside this folder shows six SwiftUI renders from before the mango redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
-Both clients use the curved Foodify wordmark in the header, promotion, profile and launcher icon. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/app/src/main/res/drawable-nodpi/`.
+Both clients use the curved Foodify wordmark in the header, promotion and profile. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/core/src/main/res/drawable-nodpi/`.
 
 SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular material on earlier releases. Android uses Material 3 1.5.0, expressive motion, a short navigation bar and an extended floating bag button.
 
 ## Try an order on this Mac
 
 1. Double-click **Start Foodify.command** or run `python3 server/api.py` from this directory. Keep Terminal open. It prints a temporary admin key. Use Control-C to stop.
-2. Open **Foodify Preview.app** next to this folder. If a previous preview is running, quit it first. The preview uses the iOS views compiled for Apple Silicon macOS. To rebuild locally, run `ios/preview.sh` and open the app in `build/`.
+2. Run `ios/preview.sh Customer` and open the app in `build/`. If a previous preview is running, quit it first. The preview uses the iOS views compiled for Apple Silicon macOS. `Shop` and `Rider` work the same way. **Foodify Preview.app** next to this folder is an older build without the redesign.
 3. Tap **Use FEAST5**, open **Stack & Co.**, add one burger and one fries. Open **Bag**. With delivery, RM 25.40 of food plus RM 3 delivery less RM 5 comes to RM 23.40. Pickup costs RM 20.40. Use a test name, 0123456789 and Unit 7, Test Street, KL. Choose **Place order**.
 4. Visit [the staff desk](http://127.0.0.1:8787/) on this Mac. Paste the key from Terminal and select Stack & Co. Advance the order through Preparing, Ready, On the way and Completed. Pickup skips On the way. A buyer or restaurant can cancel while Received.
 5. Keep **Orders** open. Updates arrive about every eight seconds. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
 
+## Riders
+
+An admin selects **Add a rider** on the staff desk to get a rider key. The service then accepts these requests with that key:
+
+| Request | What it does |
+|---|---|
+| `GET /shift` | The rider's own name, status and last location |
+| `POST /shift` | `online`, and `lat` and `lng` while online. Going offline erases the location |
+| `GET /offers` | Delivery orders being cooked or ready with no rider. No customer details |
+| `POST /accept` | Take one order by `id`. One delivery at a time |
+| `GET /orders` | Only this rider's deliveries. Customer details disappear once completed |
+| `POST /update` | `On the way`, with the shop's pickup `code`, then `Completed` |
+| `POST /release` | Hand an order back before pickup. An admin can do this at any time |
+
+Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code, and the customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
+
 ## Mobile builds
 
-- Open `android/` in Android Studio or run `cd android && ./gradlew :app:assembleDebug` with JDK 17, Android SDK 37.0 and build tools 36.0.0. Install the debug APK on an Android emulator running API 26 or later. The emulator connects through 10.0.2.2 on port 8787. Only the debug manifest permits HTTP.
-- Open `ios/Foodify.xcodeproj` in Xcode 26 or later with an iOS 17+ simulator. Run Foodify. The simulator uses the Mac loopback address on port 8787. Keep the Android folder alongside iOS. Both targets bundle the same JSON and photos from `android/app/src/main/`.
-- The local endpoints in both Store files are for simulators. A physical phone can browse the sample data but needs a reachable HTTPS service and a changed base URL to order. Keep the demo server on loopback. Do not expose it to the internet.
+- Open `android/` in Android Studio or run `cd android && ./gradlew assembleDebug` to build all three apps with JDK 17, Android SDK 37.0 and build tools 36.0.0. Install the debug APK on an Android emulator running API 26 or later. The emulator connects through 10.0.2.2 on port 8787. Only the debug manifest in `core` permits HTTP.
+- Open `ios/Foodify.xcodeproj` in Xcode 26 or later with an iOS 17+ simulator. Choose Foodify, Foodify Shop or Foodify Rider and run it. New files join their app when added to its folder. The simulator uses the Mac loopback address on port 8787. Keep the Android folder alongside iOS. Both platforms bundle the same JSON and photos from `android/core/src/main/`.
+- The local endpoints in `android/core/src/main/java/my/foodify/core/Api.kt` and `ios/Core/Core.swift` are for simulators. A physical phone can browse the sample data but needs a reachable HTTPS service and a changed base URL to order. Keep the demo server on loopback. Do not expose it to the internet.
 - Run `python3 -m unittest discover -s server -v` from the repository root. Tests create temporary databases. The running service uses `server/foodify.sqlite` by default. Set FOODIFY_DB to a new path for a fresh seed. The admin key rotates on restart unless FOODIFY_ADMIN is set to a random 32–128 character URL-safe token.
 
 ## Design and boundaries

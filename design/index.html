@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Foodify milestone</title>
+<meta name="claude:search" content="Interactive prototype and milestone plan for a food delivery service with three native apps: customer, shop and rider. One sample order runs through three phone mock-ups with spring animation and a live map. Shows the mango yellow brand colour, a family of delivery illustrations, app icons, build phases and motion rules.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1505);--ink:light-dark(#2e1f00,#fff3d6);--mute:light-dark(#6e5c40,#c9b793);--soft:light-dark(#fff6e0,#2c210c);--line:light-dark(#eadfc8,#4a3a1b);--mango:#ffb81c;--cocoa:#523700;--red:#d7371b;--green:#1b7f47}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Plus Jakarta Sans',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.03em;font-weight:800}h2{font-size:clamp(28px,3.6vw,40px);line-height:1.1;letter-spacing:-.025em;font-weight:800}h3{font-size:19px;line-height:1.3;font-weight:800}
+.band{padding:clamp(40px,5vw,72px) max(5vw,16px)}.in{max-width:1180px;margin:auto}.lead{max-width:62ch;margin-top:12px;color:var(--mute)}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:inherit}button:focus-visible,.row:focus-visible{outline:3px solid #3e5c8a;outline-offset:2px}
+img,svg{display:block;max-width:100%}
+header{background:var(--mango);color:#2e1f00;padding-top:28px;overflow:hidden}header .in{padding:0 max(5vw,16px);display:grid;gap:14px}header img{width:150px}header p{max-width:54ch;font-size:17px}
+#hero svg{width:100%;min-width:760px;margin-left:50%;transform:translateX(-50%)}
+.stagehead{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:end}
+.btn{background:var(--mango);color:#2e1f00;font-weight:800;padding:0 22px;min-height:48px;border-radius:24px}.btn.ghost{background:var(--soft);color:var(--ink)}
+.row{display:flex;gap:28px;overflow-x:auto;scroll-snap-type:x mandatory;padding:28px 24px 48px;margin:0 -24px;scrollbar-width:thin}
+.ph{flex:0 0 312px;scroll-snap-align:center;margin:0 auto}.ph h3{text-align:center;margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:center}.ph h3 img,.ph h3 svg{width:32px;height:32px;border-radius:8px}
+.frame{width:312px;height:640px;border-radius:46px;background:#17100280;background:#171002;padding:10px;box-shadow:0 18px 40px #2e1f0033}
+.screen{color-scheme:light;position:relative;width:292px;height:620px;border-radius:37px;overflow:hidden;background:#fff;color:#2e1f00;font-size:14px;line-height:1.4;isolation:isolate}
+.view{position:absolute;inset:0;background:#fff;display:flex;flex-direction:column;overflow:hidden}
+.sc{overflow-y:auto;scrollbar-width:none;flex:1;padding:44px 16px 16px}.sc::-webkit-scrollbar{display:none}
+.bar{position:absolute;top:0;left:0;right:0;height:36px;padding:12px 26px;display:flex;justify-content:space-between;font-size:13px;font-weight:700;z-index:9;pointer-events:none}
+.screen[data-key=ring] .bar,.screen[data-key=menu] .bar{color:#fff}.t1{font-size:23px;line-height:1.15;font-weight:800;letter-spacing:-.02em}.t2{font-size:16px;font-weight:800}.mu{color:#6e5c40}.sm{font-size:13px}.gr{color:#1b7f47;font-weight:700}
+.sp{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.search{background:#f6f1e7;border-radius:22px;padding:11px 16px;margin:12px 0;color:#6e5c40}
+.promo{background:#ffb81c;border-radius:20px;height:118px;position:relative;overflow:hidden;padding:18px 16px}.promo svg{position:absolute;right:-22px;bottom:-8px;width:172px}.promo b{position:relative;z-index:1;font-size:21px;line-height:1.1;display:block;width:120px}.promo span{position:relative;z-index:1;font-size:13px}
+.cats{display:flex;gap:14px;overflow:hidden;margin:16px 0}.cats div{text-align:center;font-size:13px;font-weight:600;flex:none}.cats img{width:58px;height:58px;border-radius:50%;object-fit:cover;margin-bottom:4px}
+.card{display:block;width:100%;margin-bottom:16px;transition:scale .16s}.card:active,.pri:active,.add:active{scale:.965}.card img{width:100%;height:132px;object-fit:cover;border-radius:18px;margin-bottom:8px}
+.hero{width:100%;height:196px;object-fit:cover;flex:none}.sheet{background:#fff;border-radius:24px 24px 0 0;margin-top:-24px;position:relative;padding:18px 16px;flex:1}
+.back{position:absolute;top:42px;left:14px;width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:22px;z-index:3;box-shadow:0 2px 8px #0002}
+.dish{display:grid;grid-template-columns:1fr 92px;gap:12px;padding:14px 0;border-bottom:1px solid #f0e8d8;align-items:center}.dish>div:last-child{position:relative}.dish img{width:92px;height:92px;border-radius:16px;object-fit:cover}.add{position:absolute;right:-6px;bottom:-6px;width:44px;height:44px;border-radius:50%;background:#ffb81c;border:3px solid #fff;display:grid;place-items:center;font-weight:800;font-size:18px;transition:scale .16s}
+.foot{padding:12px 14px 22px;background:#fff}.pri{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:52px;border-radius:26px;background:#ffb81c;color:#2e1f00;padding:0 20px;font-weight:800;font-size:15px;transition:scale .16s}.pri.c{justify-content:center}.pri i{font-style:normal;background:#2e1f00;color:#ffb81c;border-radius:12px;min-width:24px;text-align:center;font-size:13px;padding:2px 6px}
+.line{display:flex;gap:12px;align-items:center;padding:10px 0}.line img{width:52px;height:52px;border-radius:12px;object-fit:cover}.box{background:#fff6e0;border-radius:18px;padding:14px;margin:12px 0}
+.prog{display:flex;gap:5px;margin:12px 0}.prog i{flex:1;height:6px;border-radius:3px;background:#eee3cc;overflow:hidden}.prog i::after{content:'';display:block;height:100%;background:#1b7f47;border-radius:3px;scale:0 1;transform-origin:left;transition:scale .6s cubic-bezier(.2,.8,.2,1)}.prog i.on::after{scale:1 1}
+.pers{display:flex;gap:12px;align-items:center}.ava{width:46px;height:46px;border-radius:50%;background:#ffe2a0;overflow:hidden;flex:none}
+.map{position:absolute;inset:0;overflow:hidden;background:#f4eddd}.map svg{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+.low{background:#fff;border-radius:24px 24px 0 0;margin-top:auto;padding:18px 16px 22px;position:relative}
+.pad{padding:44px 18px 22px;height:100%;display:flex;flex-direction:column;gap:12px}.art{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}.art svg{width:100%}
+.tick{background:#fff;border-radius:22px;padding:16px;color:#2e1f00}.dark{background:#523700;color:#fff6e0}.dark .mu{color:#ecd9ae}
+.ring{width:112px;height:112px;position:relative;margin:auto}.ring svg{rotate:-90deg}.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:26px}
+.code{display:flex;gap:8px;justify-content:center;perspective:500px}.code b{width:46px;height:58px;border-radius:13px;background:#fff6e0;color:#2e1f00;display:grid;place-items:center;font-size:28px}
+.slide{position:relative;display:block;width:100%;height:58px;border-radius:29px;background:#ffb81c;color:#2e1f00;font-weight:800;text-align:center;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}.slide span{position:absolute;left:5px;top:5px;width:48px;height:48px;border-radius:50%;background:#2e1f00;color:#ffb81c;display:grid;place-items:center;font-size:22px}
+.count{height:7px;border-radius:4px;background:#eee3cc;overflow:hidden;margin-bottom:14px}.count i{display:block;height:100%;background:#d7371b;transform-origin:left}
+.stars{display:flex;justify-content:center;gap:2px}.stars button{font-size:32px;width:44px;height:44px;text-align:center;color:#dccfb3}.stars .on{color:#f09a00}
+.tap{position:absolute;width:44px;height:44px;border-radius:50%;background:#2e1f0055;z-index:20;pointer-events:none;translate:-50% -50%}
+.big{font-size:44px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+#hint{font-weight:700;margin-top:8px}
+.sw{display:grid;grid-template-columns:2.4fr 1.2fr 1fr 1fr;gap:0;border-radius:26px;overflow:hidden;margin-top:28px}.sw div{padding:22px;min-height:170px;display:flex;flex-direction:column;justify-content:flex-end}.sw b{font-size:20px}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:26px}.lanes p{color:var(--mute)}
+.gal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:28px}.gal figure{margin:0}.gal figcaption{font-weight:600;text-align:center;margin-top:4px}.ic{display:flex;flex-wrap:wrap;gap:28px;margin-top:34px}.ic div{display:flex;gap:14px;align-items:center;font-weight:800}.ic img{width:76px;border-radius:18px}
+.warm{background:var(--soft)}
+.ph6{list-style:none;margin:26px 0 0;padding:0}.ph6 li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) minmax(0,1.6fr);gap:12px 32px;padding:20px 0;border-top:1px solid var(--line)}.ph6 em{font-style:normal;color:var(--mute)}
+table{width:100%;border-collapse:collapse;margin-top:22px}td,th{text-align:left;padding:12px 16px 12px 0;border-top:1px solid var(--line);vertical-align:top}th{border:0;color:var(--mute);font-weight:600}td:nth-child(-n+2){font-weight:700}
+.dec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 40px;margin-top:26px}.dec p{margin-top:4px;color:#ecd9ae}.cocoa{background:var(--cocoa);color:#fff6e0}
+.wheel{animation:spin .7s linear infinite}.bob{animation:bob .55s ease-in-out infinite alternate}.steam{animation:steam 2.2s ease-in-out infinite}.float{animation:bob 1.9s ease-in-out infinite alternate}.wave{transform-origin:36px -196px;animation:wave .7s ease-in-out infinite alternate}
+#hero .road{animation:road .85s linear infinite}.still .wheel,.still .bob,.gal .wheel{animation:none}.rest,.rest *{animation-play-state:paused!important}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes bob{to{transform:translateY(-4px)}}@keyframes steam{0%{transform:translateY(8px);opacity:0}45%{opacity:1}100%{transform:translateY(-16px);opacity:0}}@keyframes wave{to{transform:rotate(-9deg)}}@keyframes road{to{transform:translateX(-170px)}}
+@media(max-width:860px){.gal{grid-template-columns:1fr 1fr}.sw{grid-template-columns:1fr 1fr}.lanes{grid-template-columns:1fr}.ph6 li{grid-template-columns:1fr}.dec{grid-template-columns:1fr}.ph{margin:0}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding:12px 0;border-top:1px solid var(--line)}.stack td{border:0;padding:2px 0}}
+@media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><div class="in"><img src="photos/foodify.png" alt="Foodify"><h1>Dinner, from their wok to your door</h1><p>One service, three native apps for iPhone and Android: one for hungry people, one for shops and one for riders.</p></div><div id="hero"></div></header>
+
+<section class="band"><div class="in"><div class="stagehead"><div><h2>One order, three apps</h2><p class="lead">Order on the left, then follow it across. Every button and slider works. Shops, prices and people are samples.</p></div><div style="display:flex;gap:10px"><button class="btn" id="play">Play the whole order</button><button class="btn ghost" id="again">Start over</button></div></div><p id="hint" aria-live="polite"></p>
+<div class="row" id="row" tabindex="0" aria-label="Three phone prototypes"><div class="ph"><h3><img src="illustrations/icon-customer.svg" alt="">Foodify</h3><div class="frame"><div class="screen" id="cust"></div></div></div><div class="ph"><h3><img src="illustrations/icon-shop.svg" alt="">Foodify Shop</h3><div class="frame"><div class="screen" id="shop"></div></div></div><div class="ph"><h3><img src="illustrations/icon-rider.svg" alt="">Foodify Rider</h3><div class="frame"><div class="screen" id="rider"></div></div></div></div></div></section>
+
+<section class="band warm"><div class="in"><h2>Mango is the colour to own</h2><p class="lead">In Malaysia, GrabFood is green, foodpanda is pink and ShopeeFood is orange-red. Yellow is the open lane, and it belongs with the brown wordmark you already have.</p>
+<div class="sw"><div style="background:#ffb81c;color:#2e1f00"><b>Mango</b>#FFB81C, brand and main buttons</div><div style="background:#2e1f00;color:#fff3d6"><b>Ink</b>#2E1F00, text</div><div style="background:#d7371b;color:#fff"><b>Sambal</b>#D7371B, offers</div><div style="background:#1b7f47;color:#fff"><b>Pandan</b>#1B7F47, success</div></div>
+<div class="lanes"><div><h3>White screens</h3><p>White replaces the cream background, so the food photos bring the colour.</p></div><div><h3>Dark text on mango</h3><p>Ink on mango reads at 9.2 to 1. White on mango is 1.7 to 1, so it is never used.</p></div><div><h3>One accent at a time</h3><p>Mango marks the next step on each screen, so people always know where to tap.</p></div></div></div></section>
+
+<section class="band"><div class="in"><h2>One friendly cast for app and marketing</h2><p class="lead">The same rider, shop owner, customer and smiling bag appear in the apps, store listings and posters. All are vector files, so they stay sharp from phone to billboard.</p><div class="gal" id="gal"></div><div class="ic"><div><img src="illustrations/icon-customer.svg" alt="">Foodify</div><div><img src="illustrations/icon-shop.svg" alt="">Foodify Shop</div><div><img src="illustrations/icon-rider.svg" alt="">Foodify Rider</div></div></div></section>
+
+<section class="band warm"><div class="in"><h2>Six steps to launch</h2><p class="lead">Today there is a basic customer app on both platforms and a local test server. The shop has only a web page, and the rider has nothing yet.</p><ol class="ph6" id="steps"></ol></div></section>
+
+<section class="band"><div class="in"><h2>How each screen moves</h2><p class="lead">Movement follows real springs and real order status. It never delays a tap, never celebrates before the server confirms, and becomes a short fade when reduced motion is on.</p><table class="stack"><thead><tr><th>App</th><th>Screen</th><th>What moves</th></tr></thead><tbody id="motion"></tbody></table></div></section>
+
+<section class="band cocoa"><div class="in"><h2>Four decisions before building far</h2><div class="dec"><div><h3>The name</h3><p>Other delivery apps already use Foodify, including one in Zambia, one in Romania and a “Foodify Driver” on Google Play. Check trademarks before paying for marketing.</p></div><div><h3>Whose riders?</h3><p>The plan assumes your own riders. If shops use their own, the rider app gets simpler and sign-up changes.</p></div><div><h3>Payments</h3><p>A provider needs a Malaysian business account. FPX and e-wallets matter as much as cards.</p></div><div><h3>Pilot area</h3><p>Pick one neighbourhood where shops and riders are close together, and prove it there first.</p></div></div></div></section>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)]
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),wait=ms=>new Promise(r=>setTimeout(r,ms)),rm=n=>'RM '+(n/100).toFixed(2)
+const ART={},NAMES={'delivery-hero':'','shop-kitchen':'Cooking','doorstep-handover':'At your door','order-delivered':'Delivered','track-order':'Track it live','empty-bag':'Empty bag','no-connection':'No connection','rider-waiting':'Ready to ride','shop-open':'Open for orders'}
+const SHOPS=[['burger','Stack & Co.','Burgers · 20–30 min',300,[['burger','Double cheddar stack','Seared beef, cheddar, pickles',1890],['fries','Sea salt fries','With roasted garlic dip',650]]],['pizza','Forno 28','Italian · 30–40 min',0,[['pizza','Margherita','Tomato, mozzarella, basil',2400],['pasta','Basil pesto pasta','Pine nuts and parmesan',1990]]],['ramen','Nori House','Japanese · 25–35 min',450,[['sushi','Sushi selection','Eight pieces',2990],['ramen','Shoyu ramen','Soy broth with egg',1890]]]]
+const PAY=750,CODE='4821'
+
+// Damped spring sampled to keyframes: the same maths the native springs use.
+function spring(el,at,{response=.45,damping=.85,delay=0}={}){
+  if(!el)return Promise.resolve()
+  if(calm.matches)return el.animate([{opacity:.4},{opacity:1}],{duration:140}).finished.catch(()=>{})
+  const w=2*Math.PI/response,f=[];let x=0,v=0
+  for(let i=0;i<150;i++){f.push(at(x));for(let j=0;j<4;j++){v+=(w*w*(1-x)-2*damping*w*v)/240;x+=v/240}if(Math.abs(1-x)<.001&&Math.abs(v)<.01)break}
+  f.push(at(1))
+  return el.animate(f,{duration:f.length*1000/60,delay,fill:'backwards'}).finished.catch(()=>{})
+}
+const SNAP={response:.3,damping:.8},POP={response:.5,damping:.6}
+const rise=(el,i=0)=>spring(el,x=>({transform:`translateY(${26*(1-x)}px)`,opacity:Math.min(1,x)}),{delay:i*55})
+
+let S,busy=0
+const fresh=()=>({stage:'browse',pick:0,qty:{},cust:'home',rider:'off',pos:0,rating:0,placing:false,done:0,cook:0,run:Math.random()})
+const items=()=>SHOPS[S.pick][4].filter(d=>S.qty[d[0]]),count=()=>items().reduce((a,d)=>a+S.qty[d[0]],0),food=()=>items().reduce((a,d)=>a+S.qty[d[0]]*d[3],0),total=()=>food()+SHOPS[S.pick][3]
+const photo=(n,c='')=>`<img src="photos/${n}.jpg" alt="" class="${c}">`
+const art=n=>`<div class="art">${ART[n]||''}</div>`
+const slide=(act,label)=>`<button class="slide" data-slide="${act}" aria-label="${label}">${label}<span aria-hidden="true">›</span></button>`
+const lines=()=>items().map(d=>`<div class="sp"><b>${S.qty[d[0]]} × ${d[1]}</b></div>`).join('')
+const code=()=>`<div class="code" aria-label="Pickup code ${CODE}">${[...CODE].map(d=>`<b>${d}</b>`).join('')}</div>`
+
+// Sample district, not a real place. Route: rider start, shop, customer.
+const R1='M40 392L40 300Q40 280 60 280L112 280Q130 280 130 262L130 214',R2='M130 214L130 158Q130 140 148 140L212 140Q230 140 230 122L230 52'
+const top='<g data-bike><ellipse cx="2" cy="3" rx="19" ry="11" fill="#2e1f0033"/><rect x="-17" y="-4" width="36" height="8" rx="4" fill="#2e1f00"/><rect x="-6" y="-7" width="20" height="14" rx="7" fill="#d7371b"/><rect x="-20" y="-9" width="16" height="18" rx="4" fill="#fff6e0" stroke="#f09a00" stroke-width="2"/><path d="M10 -10L13 0L10 10" fill="none" stroke="#2e1f00" stroke-width="3"/><circle cx="3" r="7" fill="#fff"/><path d="M4 -7A7 7 0 0 1 4 7Z" fill="#ffb81c"/></g>'
+const pin=(x,y,f,t)=>`<g transform="translate(${x} ${y})"><path d="M0 0C-6 -11 -15 -16 -15 -28A15 15 0 0 1 15 -28C15 -16 6 -11 0 0Z" fill="${f}"/><circle cy="-28" r="6" fill="#fff"/><text y="16" text-anchor="middle" font-size="12" font-weight="700" fill="#2e1f00">${t}</text></g>`
+const map=(kind)=>`<div class="map" data-map="${kind}"><svg viewBox="0 0 292 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g data-cam><rect x="-300" y="-300" width="900" height="1100" fill="#f1e8d5"/><path d="M-300 470L600 330L600 800L-300 800Z" fill="#c9e4ec"/><rect x="152" y="166" width="62" height="92" rx="10" fill="#cfe5c4"/><rect x="-60" y="60" width="84" height="60" rx="10" fill="#cfe5c4"/><g fill="#e6dac0">${[[56,160,56,46],[56,222,56,42],[58,60,56,64],[148,62,64,62],[246,60,70,70],[246,160,70,90],[62,298,70,50],[148,292,70,50],[-40,150,60,120]].map(b=>`<rect x="${b[0]}" y="${b[1]}" width="${b[2]}" height="${b[3]}" rx="6"/>`).join('')}</g><g stroke="#fff" stroke-width="15" fill="none"><path d="M40 -300V700M130 -300V700M230 -300V700M-300 280H600M-300 140H600M-300 40H600"/></g><path data-r="2" d="${R2}" fill="none" stroke="#d7371b" stroke-width="7" stroke-linecap="round"/><path data-r="1" d="${R1}" fill="none" stroke="#d7371b" stroke-width="7" stroke-linecap="round"/>${pin(130,214,'#523700','Shop')}${pin(230,52,'#d7371b',kind==='cust'?'You':'Customer')}<circle data-pulse r="16" fill="#ffb81c" opacity=".5"/>${top}</g></svg></div>`
+
+const VIEWS={
+ cust:{
+  home:()=>`<div class="sc"><div class="sp"><div><div class="sm mu">Deliver to</div><div class="t2">Unit 7, Test Street</div></div><img src="photos/foodify.png" alt="" style="width:82px"></div><div class="search">Search dishes or shops</div><div class="promo"><b>RM 5 off tonight</b><span>With FEAST5</span>${ART.scoot||''}</div><div class="cats">${[['burger','Burgers'],['pizza','Pizza'],['sushi','Sushi'],['curry','Curry'],['cake','Dessert']].map(c=>`<div>${photo(c[0])}${c[1]}</div>`).join('')}</div><div class="t2" style="margin-bottom:10px">Popular near you</div>${SHOPS.map((s,i)=>`<button class="card" data-act="open" data-i="${i}">${photo(s[0])}<span class="sp"><b class="t2">${s[1]}</b><b>★ ${['4.9','4.8','4.9'][i]}</b></span><span class="sm mu">${s[2]} · ${s[3]?rm(s[3]):'<span class="gr">Free delivery</span>'}</span></button>`).join('')}</div>`,
+  menu:()=>{const s=SHOPS[S.pick];return `${photo(s[0],'hero')}<button class="back" data-act="home" aria-label="Back">‹</button><div class="sheet"><div class="t1">${s[1]}</div><div class="mu">${s[2]}</div>${s[4].map((d,i)=>`<div class="dish"><div><b class="t2">${d[1]}</b><div class="sm mu">${d[2]}</div><b>${rm(d[3])}</b></div><div>${photo(d[0])}<button class="add" data-act="add" data-d="${d[0]}" aria-label="Add ${d[1]}">${S.qty[d[0]]||'+'}</button></div></div>`).join('')}</div><div class="foot" data-bag ${count()?'':'hidden'}><button class="pri" data-act="bag"><i>${count()}</i>View bag<span data-sum>${rm(food())}</span></button></div>`},
+  bag:()=>`<div class="sc"><button data-act="open" data-i="${S.pick}" aria-label="Back to menu" style="font-size:24px;width:44px;height:44px">‹</button><div class="t1">Your bag</div><div class="mu">${SHOPS[S.pick][1]}</div>${items().map(d=>`<div class="line">${photo(d[0])}<b style="flex:1">${S.qty[d[0]]} × ${d[1]}</b><span>${rm(S.qty[d[0]]*d[3])}</span></div>`).join('')}<div class="box"><b>Deliver to</b><div>Unit 7, Test Street</div><div class="sm mu">Leave with me at the door</div></div><div class="sp"><span>Food</span><span>${rm(food())}</span></div><div class="sp"><span>Delivery</span><span>${rm(total()-food())}</span></div><div class="sp t2" style="margin-top:10px"><span>Total</span><span>${rm(total())}</span></div></div><div class="foot"><button class="pri c" data-act="place">Place order · ${rm(total())}</button></div>`,
+  cooking:()=>`<div class="pad">${art('shop-kitchen')}<div><div class="t1" data-chead></div><div class="mu" data-csub style="margin-top:4px"></div></div><div class="prog"><i></i><i></i><i></i><i></i></div><div class="box" style="margin:0"><b>${SHOPS[S.pick][1]}</b>${lines()}</div></div>`,
+  live:()=>`${map('cust')}<div class="low"><div class="t1" data-eta></div><div class="prog"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><div class="pers"><div class="ava"><svg viewBox="-46 -300 92 92"><ellipse cy="-250" rx="29" ry="31" fill="#CF9263"/><circle cx="-10" cy="-248" r="3" fill="#2e1f00"/><circle cx="10" cy="-248" r="3" fill="#2e1f00"/><path d="M-9 -236Q0 -225 9 -236" fill="none" stroke="#2e1f00" stroke-width="3"/><path d="M-34 -250C-40 -304 40 -304 34 -250L28 -262L-28 -262Z" fill="#fff"/><path d="M-34 -258C-32 -274 32 -274 34 -258Z" fill="#d7371b"/></svg></div><div><b>Your rider is on the way</b><div class="sm mu">Red scooter · sample rider</div></div></div></div>`,
+  done:()=>`<div class="pad" style="text-align:center">${art('order-delivered')}<div class="t1">Enjoy your meal!</div><div class="mu">How was ${SHOPS[S.pick][1]}?</div><div class="stars">${[1,2,3,4,5].map(n=>`<button data-act="rate" data-n="${n}" aria-label="${n} stars">★</button>`).join('')}</div><button class="pri c" data-act="reset">Order again</button></div>`},
+ shop:{
+  idle:()=>`<div class="pad" style="text-align:center"><div class="sp"><b class="t2">${SHOPS[S.pick][1]}</b><b class="gr">Open</b></div>${art('shop-open')}<div class="t1">${S.done?'Order collected':'Ready for orders'}</div><div class="mu">${S.done?'1 order today · '+rm(food()):'We’ll ring when one comes in.'}</div></div>`,
+  ring:()=>`<div class="pad dark"><div class="t1" style="margin-top:8px">New order</div><div class="ring"><svg viewBox="0 0 112 112"><circle cx="56" cy="56" r="48" fill="none" stroke="#7a5a1c" stroke-width="10"/><circle data-ring cx="56" cy="56" r="48" fill="none" stroke="#ffb81c" stroke-width="10" stroke-linecap="round" pathLength="1" stroke-dasharray="1"/></svg><b data-secs>60</b></div><div class="tick"><div class="sp"><b class="t2">Delivery</b><b>${rm(food())}</b></div><div style="margin-top:10px">${lines()}</div><div class="sm mu" style="color:#6e5c40;margin-top:8px">Unit 7, Test Street</div></div><div style="flex:1"></div><button class="pri c" data-act="accept">Accept order</button></div>`,
+  cook:()=>`<div class="pad"><div class="sp"><div class="t1">Cooking</div><b class="sm">1 order</b></div>${art('shop-kitchen')}<div class="box" style="margin:0">${lines()}<div class="count" style="margin:12px 0 6px"><i data-cook style="background:#1b7f47;scale:0 1"></i></div><div class="sm mu" data-rs></div></div><button class="pri c" data-act="ready">Food is ready</button></div>`,
+  ready:()=>`<div class="pad" style="text-align:center"><div class="sp"><div class="t1">Ready</div><b class="gr">Packed</b></div>${art('bag')}<div class="mu">Ask the rider for this code</div>${code()}<div class="box sm" style="margin:0" data-rs></div></div>`},
+ rider:{
+  off:()=>`<div class="pad"><div class="sp"><b class="t2">You’re offline</b><b>${rm(S.done?PAY:0)} today</b></div>${art('rider-waiting')}<div class="t1">Ready to ride?</div><div class="mu">Your location is shared only while you’re online.</div>${slide('online','Slide to go online')}</div>`,
+  on:()=>`${map('rider')}<div class="low"><div class="t1">Looking for orders</div><div class="mu" style="margin-top:4px">Stay nearby. We’ll ring for the next one.</div></div>`,
+  offer:()=>`${map('rider')}<div class="low"><div class="count"><i data-offer></i></div><div class="sp"><div class="big">${rm(PAY)}</div><b class="mu">3.1 km</b></div><div style="margin:10px 0 14px"><b>${SHOPS[S.pick][1]}</b><div class="mu">to Unit 7, Test Street</div></div>${slide('take','Slide to accept')}</div>`,
+  toShop:()=>`${map('rider')}<div class="low"><div class="mu">Pick up from</div><div class="t1">${SHOPS[S.pick][1]}</div><div class="mu" data-left style="margin-top:4px"></div></div>`,
+  atShop:()=>`<div class="pad" style="text-align:center"><div class="t1">You’re at the shop</div>${art('bag')}<div class="mu" data-wait></div>${code()}<div data-pick></div></div>`,
+  toCust:()=>`${map('rider')}<div class="low"><div class="mu">Deliver to</div><div class="t1">Unit 7, Test Street</div><div class="mu" data-left style="margin:4px 0 12px"></div><div data-drop></div></div>`,
+  paid:()=>`<div class="pad" style="text-align:center">${art('doorstep-handover')}<div class="mu">You earned</div><div class="big" data-earn>RM 0.00</div><button class="pri c" data-act="next">Find next order</button></div>`}
+}
+
+function show(app,key,kind='push'){
+  const box=$('#'+app);if(box.dataset.key===key)return
+  box.dataset.key=key
+  const old=$('.view',box),v=document.createElement('div');v.className='view';v.innerHTML=VIEWS[app][key]()
+  $$('.view',box).forEach(o=>{o.inert=true;if(o!==old)o.remove()})
+  box.append(v)
+  const clear=()=>$$('.view',box).forEach(o=>o!==v&&v.isConnected&&o.remove())
+  busy++
+  let done
+  if(!old)done=Promise.resolve()
+  else if(kind==='fade'&&$('.map',old)&&$('.map',v))done=Promise.resolve()
+  else if(kind==='fade')done=v.animate([{opacity:0},{opacity:1}],{duration:200}).finished.catch(()=>{})
+  else if(kind==='up')done=spring(v,x=>({transform:`translateY(${100*(1-x)}%)`}))
+  else{const d=kind==='pop'?-1:1;spring(old,x=>({transform:`translateX(${-28*d*x}%)`}));done=spring(v,x=>({transform:`translateX(${100*d*(1-x)}%)`}))}
+  done.then(()=>{clear();busy--})
+  const low=$('.low',v);if(low&&kind==='fade')spring(low,x=>({transform:`translateY(${100*(1-x)}%)`}))
+  if(app==='cust'&&key==='home')$$('.sc>*',v).forEach(rise)
+  if(key==='ready'||key==='atShop')$$('.code b',v).forEach((b,i)=>spring(b,x=>({transform:`rotateX(${90*(1-x)}deg)`,opacity:Math.min(1,x*2)}),{...POP,delay:250+i*90}))
+  if(key==='ring')spring($('.tick',v),x=>({transform:`translateY(${-300*(1-x)}px) rotate(${-7*(1-x)}deg)`}),{...POP,delay:160})
+  if(key==='done'){const a=$('.art svg',v);spring(a,x=>({transform:`translateY(${-260*(1-x)}px) scale(${1+.12*(x-1)},${1-.12*(x-1)})`}),{response:.6,damping:.5,delay:150});$$('.stars button',v).forEach((b,i)=>spring(b,x=>({transform:`scale(${x})`}),{...POP,delay:500+i*80}))}
+  if(key==='paid')roll($('[data-earn]',v),0,PAY,900)
+  paint()
+}
+function roll(el,a,b,ms=350){if(!el)return;if(calm.matches){el.textContent=rm(b);return}const t0=performance.now(),f=t=>{const k=Math.min(1,(t-t0)/ms),q=1-(1-k)**3;el.textContent=rm(Math.round(a+(b-a)*q));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)}
+
+const text=(s,t,r=document)=>$$(s,r).forEach(e=>{if(e.textContent!==t)e.textContent=t})
+const stat=()=>({off:'Finding a rider…',on:'Finding a rider…',offer:'Finding a rider…',toShop:'Rider is on the way to you',atShop:'Rider is here',toCust:'Collected',paid:'Collected'})[S.rider]
+const HINT=()=>{const s=S.stage
+  if(s==='browse')return S.cust==='home'?'Customer: tap a shop.':S.cust==='menu'?(count()?'Customer: view the bag.':'Customer: add a dish.'):S.placing?'Sending the order…':'Customer: place the order.'
+  if(s==='placed')return 'Shop: a new order is ringing. Accept it.'
+  if(s==='done')return S.rating?'Order complete. Start over to try another shop.':'Customer: rate the meal.'
+  if(S.rider==='off')return 'Rider: slide to go online.'
+  if(S.rider==='offer')return 'Rider: slide to accept the delivery.'
+  if(s==='cooking')return S.rider==='atShop'?'Shop: mark the food as ready.':'The shop is cooking while the rider heads over.'
+  if(S.rider==='atShop')return 'Rider: slide to confirm pickup.'
+  if(S.rider==='toCust')return S.pos>=2?'Rider: slide to finish the delivery.':'Watch the same scooter on both maps.'
+  return 'The rider is heading to the shop.'}
+function paint(){
+  text('#hint',HINT())
+  const n={placed:0,cooking:2,ready:3}[S.stage]??3
+  $$('#cust [data-chead]').forEach(e=>{const p=e.closest('.view');$$('.prog i',p).forEach((b,i)=>b.classList.toggle('on',i<Math.max(1,n)))})
+  text('[data-chead]',{placed:'Waiting for the shop',cooking:'Your food is cooking',ready:'Packed and ready'}[S.stage]||'')
+  text('[data-csub]',S.stage==='placed'?'They usually answer within a minute.':stat()==='Rider is on the way to you'?'A rider is heading to the shop.':S.rider==='atShop'?'Your rider is at the shop.':'We’re finding a rider nearby.')
+  text('[data-rs]',stat()||'')
+  text('[data-wait]',S.stage==='ready'?'Show this code to the shop':'The food is still cooking')
+  const pk=$('[data-pick]');if(pk&&S.stage==='ready'&&!pk.innerHTML){pk.innerHTML=slide('picked','Slide when collected');rise(pk)}
+  const dp=$('[data-drop]');if(dp&&S.pos>=2&&!dp.innerHTML){dp.innerHTML=slide('dropped','Slide when delivered');rise(dp)}
+}
+function offer(){if(S.rider==='on'&&['cooking','ready'].includes(S.stage)){const run=S.run;setTimeout(()=>{if(S.run===run&&S.rider==='on'){S.rider='offer';S.offerAt=performance.now();show('rider','offer','fade')}},1300)}}
+
+const ACT={
+  home(){S.cust='home';show('cust','home','pop')},
+  open(b){const i=+b.dataset.i,from=S.cust;if(i!==S.pick)S.qty={};S.pick=i;S.cust='menu'
+    if(from==='bag')return show('cust','menu','pop')
+    const box=$('#cust'),im=$('img',b),a=im.getBoundingClientRect(),z=box.getBoundingClientRect();show('cust','menu','fade');show('shop','idle');const sb=$('#shop .t2');if(sb)sb.textContent=SHOPS[i][1]
+    if(calm.matches)return
+    const g=im.cloneNode();g.style.cssText='position:absolute;object-fit:cover;z-index:5;pointer-events:none';box.append(g)
+    const x0=a.left-z.left,y0=a.top-z.top;spring($('.sheet',box.lastElementChild===g?g.previousElementSibling:box),x=>({transform:`translateY(${420*(1-x)}px)`}))
+    spring(g,x=>({left:x0*(1-x)+'px',top:y0*(1-x)+'px',width:a.width+(292-a.width)*x+'px',height:a.height+(196-a.height)*x+'px',borderRadius:18*Math.max(0,1-x)+'px'})).then(()=>g.remove())
+    g.style.left='0';g.style.top='0';g.style.width='292px';g.style.height='196px';const sh=$$('.sheet',box).pop();sh.style.zIndex=6;const bk=$$('.back',box).pop();bk.style.zIndex=7},
+  add(b){const d=b.dataset.d,before=food(),box=$('#cust');S.qty[d]=(S.qty[d]||0)+1;b.textContent=S.qty[d];spring(b,x=>({transform:`scale(${.7+.3*x})`}),POP)
+    const bar=$$('[data-bag]',box).pop(),first=bar.hidden;bar.hidden=false;const pri=$('.pri',bar);if(first)spring(bar,x=>({transform:`translateY(${100*(1-x)}%)`}))
+    const land=()=>{text('.pri i',String(count()),bar);roll($('[data-sum]',bar),before,food());spring(pri,x=>({transform:`scale(${1.06-.06*x})`}),POP)}
+    if(calm.matches)land();else{
+      const im=$('img',b.parentNode),z=box.getBoundingClientRect(),a=im.getBoundingClientRect(),q=bar.getBoundingClientRect(),g=im.cloneNode();g.style.cssText='position:absolute;width:92px;height:92px;border-radius:50%;object-fit:cover;z-index:12;pointer-events:none;left:0;top:0';box.append(g)
+      const x0=a.left-z.left,y0=a.top-z.top,x1=q.left-z.left+6,y1=Math.min(540,q.top-z.top)-14,f=[];for(let i=0;i<=24;i++){const t=i/24,e=t*t*(3-2*t);f.push({transform:`translate(${x0+(x1-x0)*e}px,${y0+(y1-y0)*t*t-70*Math.sin(Math.PI*t)}px) scale(${1-.72*t}) rotate(${-50*t}deg)`})}
+      g.animate(f,{duration:520}).finished.then(()=>{g.remove();land()}).catch(()=>{})}
+    paint()},
+  bag(){S.cust='bag';show('cust','bag','up')},
+  async place(b){if(S.placing)return;S.placing=true;const run=S.run;paint();b.style.pointerEvents='none';b.textContent='';const w=b.offsetWidth;b.style.margin='auto'
+    b.style.width='52px';b.style.padding='0';spring(b,x=>({width:w+(52-w)*x+'px'}),SNAP);b.innerHTML='<svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" fill="none" stroke="#2e1f00" stroke-width="3.5" stroke-dasharray="40 30" stroke-linecap="round"/></svg>'
+    b.setAttribute('aria-label','Sending order');if(!calm.matches)b.firstChild.animate([{rotate:'0deg'},{rotate:'360deg'}],{duration:750,iterations:Infinity})
+    await wait(1300);if(S.run!==run)return
+    b.style.background='#1b7f47';b.innerHTML='<svg width="28" height="28" viewBox="0 0 28 28"><path d="M6 15L12 21L23 8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1"/></svg>'
+    if(!calm.matches)b.firstChild.firstChild.animate([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:260,easing:'ease-out'});spring(b,x=>({transform:`scale(${.8+.2*x})`}),POP)
+    await wait(650);if(S.run!==run)return
+    S.stage='placed';S.ringAt=performance.now();S.cust='cooking';show('cust','cooking');show('shop','ring','up')},
+  accept(){S.stage='cooking';S.cookAt=performance.now();show('shop','cook');offer();paint()},
+  ready(){S.stage='ready';show('shop','ready');offer();paint()},
+  online(){S.rider='on';show('rider','on');offer();paint()},
+  take(){S.rider='toShop';show('rider','toShop','fade')},
+  picked(){S.stage='away';S.rider='toCust';S.pos=1;S.done=1;show('rider','toCust');show('cust','live');show('shop','idle')},
+  dropped(){S.stage='done';S.rider='paid';show('rider','paid');show('cust','done','up')},
+  rate(b){S.rating=+b.dataset.n;$$('.stars button').forEach((s,i)=>{const on=i<S.rating;s.classList.toggle('on',on);if(on)spring(s,x=>({transform:`scale(${.5+.5*x}) rotate(${-40*(1-x)}deg)`}),{...POP,delay:i*60})});paint()},
+  next(){S.rider='on';S.pos=0;show('rider','on')},
+  reset(){start()}
+}
+function start(){S=fresh();for(const a of['cust','shop','rider']){const b=$('#'+a);b.dataset.key='';b.innerHTML='<div class="bar"><span>7:42</span><span>5G</span></div>'}
+  show('cust','home','fade');show('shop','idle','fade');show('rider','off','fade');paint()}
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.closest('[inert]')){if(e.isTrusted)auto=0;ACT[b.dataset.act](b)}
+  const s=e.target.closest('[data-slide]');if(s&&e.detail===0&&!s.closest('[inert]'))finish(s)})
+async function finish(s,from=0){if(s.dataset.used)return;s.dataset.used=1;const k=$('span',s),m=s.offsetWidth-58;k.style.transform=`translateX(${m}px)`;await spring(k,x=>({transform:`translateX(${from+(m-from)*x}px)`}),{response:.4,damping:.95});if(s.isConnected&&!s.closest('[inert]'))ACT[s.dataset.slide](s)}
+document.addEventListener('pointerdown',e=>{const s=e.target.closest('[data-slide]');if(!s||s.dataset.used)return;auto=0
+  const k=$('span',s),x0=e.clientX,m=s.offsetWidth-58;let x=0;s.setPointerCapture(e.pointerId)
+  const mv=v=>{x=Math.max(0,Math.min(m,v.clientX-x0));k.style.transform=`translateX(${x}px)`}
+  const up=()=>{s.removeEventListener('pointermove',mv);s.removeEventListener('pointerup',up);s.removeEventListener('pointercancel',up);if(x>m*.65)finish(s,x);else{const a=x;k.style.transform='';spring(k,q=>({transform:`translateX(${a*(1-q)}px)`}),POP)}}
+  s.addEventListener('pointermove',mv);s.addEventListener('pointerup',up);s.addEventListener('pointercancel',up)})
+
+// One clock moves the scooter on every visible map.
+let last=0,ang=0
+function tick(t){requestAnimationFrame(tick);const dt=Math.min(.25,(t-last)/1000);last=t;if(!S)return
+  const going=S.rider==='toShop'?1:S.rider==='toCust'?2:0,M=$$('[data-map]')
+  if(M.length){const seg=S.pos>=1&&S.rider!=='on'&&S.rider!=='offer'?2:1,pt=$(`[data-r="${seg}"]`,M[0]),L=pt.getTotalLength(),h=s=>{const a=pt.getPointAtLength(Math.max(0,s-3)),b=pt.getPointAtLength(Math.min(L,s+3));return Math.atan2(b.y-a.y,b.x-a.x)}
+    let f=S.pos-(seg-1);const end=going||1
+    if(going&&S.pos<end){const bend=Math.abs(h(Math.min(L,f*L+16))-h(f*L)),ease=Math.min(1,.25+f*5,.2+(1-f)*5);S.v=(S.v||0)+((44*ease/(1+bend*2.2))-(S.v||0))*Math.min(1,dt*4);S.pos=Math.min(end,S.pos+S.v*dt/L);if(end-S.pos<.004)S.pos=end;f=S.pos-(seg-1)
+      if(S.pos===1&&S.rider==='toShop'){S.v=0;S.rider='atShop';show('rider','atShop');return}
+      if(S.pos===2)paint()}
+    const at=pt.getPointAtLength(f*L),to=h(f*L);let d=to-ang;d=Math.atan2(Math.sin(d),Math.cos(d));ang+=d*Math.min(1,dt*9)
+    for(const m of M){for(const n of[1,2]){const r=$(`[data-r="${n}"]`,m),l=r.getTotalLength(),show=S.rider==='on'?0:n<seg?0:n===seg?1-f:1;r.style.strokeDasharray=`${l*show} ${l*2}`;r.style.strokeDashoffset=-(l*(1-show));r.style.opacity=show>.005?(n>seg?.35:1):0}
+      const bk=$('[data-bike]',m),pu=$('[data-pulse]',m),cam=$('[data-cam]',m),q=(t/1600)%1
+      bk.setAttribute('transform',`translate(${at.x} ${at.y}) rotate(${ang*180/Math.PI}) scale(${m.dataset.map==='cust'?1.05:.95})`)
+      pu.setAttribute('transform',`translate(${at.x} ${at.y})`);pu.setAttribute('r',calm.matches?24:14+q*(S.rider==='on'?70:18));pu.setAttribute('opacity',calm.matches?.3:.45*(1-q))
+      if(m.dataset.map==='cust')cam.setAttribute('transform','translate(-34 15)');else{m._x=(m._x??at.x)+(at.x-(m._x??at.x))*Math.min(1,dt*5);m._y=(m._y??at.y)+(at.y-(m._y??at.y))*Math.min(1,dt*5);cam.setAttribute('transform',`translate(146 215) scale(1.45) translate(${-m._x} ${-m._y})`)}}
+    const left=Math.max(1,Math.ceil((1-f)*8));text('[data-eta]',S.pos>=2?'Your rider is here':`Arriving in ${left} min`);text('[data-left]',f>=1?'You have arrived':`${left} min · ${((1-f)*(seg===1?1.2:1.9)).toFixed(1)} km`)}
+  const ring=$('[data-ring]');if(ring){const k=Math.max(0,1-(t-S.ringAt)/60000);ring.style.strokeDashoffset=-(1-k);text('[data-secs]',String(Math.ceil(k*60)))}
+  const of=$('[data-offer]');if(of)of.style.scale=`${Math.max(0,1-(t-S.offerAt)/30000)} 1`
+  const ck=$('[data-cook]');if(ck)ck.style.scale=`${Math.min(1,(t-S.cookAt)/14000)} 1`
+}
+
+// Demo player: presses the same controls a person would.
+let auto=0
+async function press(sel,id,before=700){for(let i=0;i<400;i++){if(auto!==id)return false;const b=$$(sel).filter(e=>!e.closest('[inert]')&&!e.dataset.used)[0];if(b&&!busy){await wait(before);if(auto!==id||!b.isConnected)return false
+    const box=b.closest('.screen'),row=$('#row'),ph=b.closest('.ph');if(row.scrollWidth>row.clientWidth+4){row.scrollTo({left:ph.offsetLeft-row.offsetLeft-(row.clientWidth-312)/2,behavior:calm.matches?'auto':'smooth'});await wait(450)}
+    const sc=b.closest('.sc');if(sc&&b.offsetTop+60>sc.scrollTop+sc.clientHeight){sc.scrollTo({top:b.offsetTop-300,behavior:'smooth'});await wait(500)}
+    const z=box.getBoundingClientRect(),a=b.getBoundingClientRect(),d=document.createElement('div');d.className='tap';d.style.left=(b.dataset.slide?a.left+28:a.left+a.width/2)-z.left+'px';d.style.top=a.top+Math.min(a.height,z.bottom-a.top)/2-z.top+'px';box.append(d);d.animate([{opacity:0,scale:1.5},{opacity:1,scale:1},{opacity:0,scale:.8}],{duration:420}).finished.then(()=>d.remove()).catch(()=>{});await wait(200)
+    if(b.dataset.slide)finish(b);else b.click();return true}await wait(100)}return false}
+$('#play').onclick=async()=>{const id=auto=Date.now();start();for(const [s,w] of[['[data-act=open]',1100],['[data-d=burger].add',800],['[data-d=burger].add',500],['[data-d=fries].add',500],['[data-act=bag]',900],['[data-act=place]',1300],['[data-act=accept]',1900],['[data-slide=online]',900],['[data-slide=take]',1700],['#rider[data-key=atShop] .code',300],['[data-act=ready]',500],['[data-slide=picked]',1100],['[data-slide=dropped]',900],['[data-act=rate][data-n="5"]',1500]])if(!await press(s,id,w))return}
+$('#again').onclick=()=>{auto=0;start()}
+$('#row').addEventListener('keydown',e=>{if(e.target!==e.currentTarget)return;const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){e.preventDefault();e.currentTarget.scrollBy({left:340*d,behavior:'smooth'})}})
+
+$('#steps').innerHTML=[['Foundation','Six app projects sharing one design kit per platform. Rider role, pickup codes and live updates on the server.','All six apps open with the new look, and riders can only see their own orders.'],['Customer app','Home, shop, dish options, checkout, live tracking and rating.','A first-time user can order without help on both platforms.'],['Shop app','Ringing orders, prep times, order board, menu editing and sales.','A shop runs a full service without the web page.'],['Rider app','Go online, offers, navigation, proof of delivery and earnings.','A real rider finishes a trip, even with a lost signal midway.'],['Make it real','Hosting, accounts, payments, refunds, push, maps and security.','A paid order on mobile data is delivered, then refunded in a test.'],['Pilot and launch','One neighbourhood first, then store listings and the marketing kit.','Pilot orders arrive on time and both stores approve the apps.']].map(s=>`<li><h3>${s[0]}</h3><div>${s[1]}</div><em>Done when: ${s[2][0].toLowerCase()+s[2].slice(1)}</em></li>`).join('')
+$('#motion').innerHTML=[['Customer','Home','Rows settle in order and cards press under the finger'],['Customer','Shop','The photo you tapped grows into the header'],['Customer','Add to bag','The dish arcs into the bag, which bounces as the total rolls'],['Customer','Place order','The button shrinks to progress, then draws a tick'],['Customer','Cooking','Steam rises and the bar follows the shop’s real status'],['Customer','Live map','The scooter turns with the road and slows at corners'],['Customer','Delivered','The bag drops and squashes, then the stars pop in turn'],['Shop','New order','The ticket drops in while the countdown ring empties'],['Shop','Ready','Pickup code digits flip into place'],['Rider','Go online, accept','The slider follows the finger and springs back if released early'],['Rider','Trip','The map follows the rider and the travelled route clears'],['Rider','Paid','Earnings count up once']].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')
+
+const io=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('rest',!e.isIntersecting)))
+Promise.all(Object.keys(NAMES).map(async n=>{const r=await fetch(`illustrations/${n}.svg`);if(!r.ok)throw Error(n);ART[n]=(await r.text()).replace('0 0 800 600','48 56 714 490').replace('0 0 1200 640','0 60 1200 580')})).catch(()=>text('#hint','Some drawings did not load. Refresh the page to try again.')).then(()=>{
+  $('#hero').innerHTML=ART['delivery-hero']||''
+  const doc=$('#hero svg'),cut=(src,sel,box)=>{const d=document.createElement('div');d.innerHTML=ART[src]||'';const g=$(sel,d)?.parentNode;return g?`<svg viewBox="${box}" aria-hidden="true">${g.outerHTML}</svg>`:''}
+  // The scooter and the big bag are lifted from the finished scenes so they stay identical.
+  if(doc){const g=doc.lastElementChild;ART.scoot=`<svg viewBox="440 200 500 390" aria-hidden="true">${g.outerHTML}</svg>`}
+  ART.bag=cut('order-delivered','.bob','250 150 300 390').replace('<svg','<svg style="width:190px"')
+  $('#gal').innerHTML=Object.entries(NAMES).filter(n=>n[1]).map(([k,t])=>`<figure>${ART[k]||''}<figcaption>${t}</figcaption></figure>`).join('')
+  io.observe($('#hero'));io.observe($('#gal'));io.observe($('#row'))
+  start();requestAnimationFrame(tick)
+})
+}
+</script></body></html>
