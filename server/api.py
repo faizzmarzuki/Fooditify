@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +17,9 @@ MENU = ROOT.parent / 'android/core/src/main/assets/menu.json'
 DB = os.getenv('FOODIFY_DB', str(ROOT / 'foodify.sqlite'))
 ADMIN = os.getenv('FOODIFY_ADMIN') or secrets.token_urlsafe(32)
 SHOPS = {s['id']: s for s in json.loads(MENU.read_text())}
+HOLD = 25
+changed = threading.Condition()
+changes = 0
 STEPS = ['Received', 'Preparing', 'Ready', 'On the way', 'Completed']
 
 
@@ -234,6 +239,28 @@ def handle(db, route, key, body):
     return view(db, order, role)
 
 
+def answer(route, key, body, seen):
+    """Run a request. A GET whose answer the caller has already seen waits for a different one."""
+    # shortcut: each waiting app holds a thread and rechecks on every change, use an async server when hosted
+    global changes
+    end = time.monotonic() + HOLD
+    while True:
+        start = changes
+        with closing(sqlite3.connect(DB)) as db, db:
+            data = json.dumps(handle(db, route, key, body)).encode()
+        if route.startswith('POST '):
+            with changed:
+                changes += 1
+                changed.notify_all()
+            return data, ''
+        tag = '"' + hashlib.sha256(data).hexdigest() + '"'
+        left = end - time.monotonic()
+        if tag != seen or left <= 0:
+            return data, tag
+        with changed:
+            changed.wait_for(lambda: changes != start, left)
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
@@ -244,9 +271,10 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size)) if size else {}
             require(isinstance(body, dict), 'Expected object')
             key = self.headers.get('Authorization', '').removeprefix('Bearer ')
-            with closing(sqlite3.connect(DB)) as db, db:
-                result = handle(db, self.command + ' ' + self.path, key, body)
-            self.reply(200, json.dumps(result).encode())
+            data, tag = answer(self.command + ' ' + self.path, key, body, self.headers.get('If-None-Match'))
+            self.reply(200, data, tag=tag)
+        except ConnectionError:
+            pass  # The app closed while it was waiting.
         except (KeyError, TypeError, StopIteration, sqlite3.InterfaceError, sqlite3.ProgrammingError):
             self.reply(400, b'{"error":"Invalid request"}')
         except ValueError as e:
@@ -254,10 +282,12 @@ class Handler(BaseHTTPRequestHandler):
 
     do_POST = do_GET
 
-    def reply(self, code, data, mime='application/json'):
+    def reply(self, code, data, mime='application/json', tag=''):
         self.send_response(code)
         self.send_header('Content-Type', mime + '; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
+        if tag:
+            self.send_header('ETag', tag)
         self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()

@@ -30,6 +30,7 @@ class Store(app:Application):AndroidViewModel(app) {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     private var revision=0
+    private var seen=""
     var bag:Bag
         get()=local.bag
         set(value)=save(local.copy(bag=value))
@@ -65,20 +66,33 @@ class Store(app:Application):AndroidViewModel(app) {
             name=bag.name,phone=bag.phone,address=bag.address)
         go(2)
     }
-    suspend fun refresh(){
+    /** Keeps orders live while the app is on screen. */
+    suspend fun watch(){
+        while(true){
+            refresh(seen)
+            delay(if(offline) 5000 else 300)
+        }
+    }
+    suspend fun refresh(known:String=""){
         val start=++revision
         try {
             val menu=api.request<List<Shop>>("menu")
             if(start!=revision) return
             shops=menu
             prefs.edit().putString("menu",json.encodeToString(menu)).apply()
-            val orders=api.request<List<Order>>("orders")
+            offline=false
+            val reply=api.send("orders",seen=known)
+            val orders=json.decodeFromString<List<Order>>(reply.text)
             if(start!=revision) return
             offline=false
+            seen=reply.tag
             save(local.copy(orders=orders))
             if(!busy && orders.any { it.id==local.pending?.id }) finish()
         } catch(e:CancellationException){ throw e }
-        catch(e:Exception){ if(start==revision) offline=true }
+        catch(e:Exception){
+            currentCoroutineContext().ensureActive()
+            if(start==revision) offline=true
+        }
     }
     private fun finish(){
         save(local.copy(pending=null))

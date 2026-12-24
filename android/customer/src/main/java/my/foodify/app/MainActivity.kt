@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import my.foodify.core.*
 import my.foodify.core.R
@@ -182,15 +181,7 @@ class MainActivity:ComponentActivity(){
     var reorder by remember { mutableStateOf<Order?>(null) }
     val owner=LocalLifecycleOwner.current
     val scope=rememberCoroutineScope()
-    LaunchedEffect(owner,m.page){
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){
-            m.refresh()
-            while(true){
-                delay(8000)
-                if(m.page==3 || m.local.pending!=null) m.refresh()
-            }
-        }
-    }
+    LaunchedEffect(owner){ owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){ m.watch() } }
     BackHandler(selected!=null || m.page!=0){ if(selected!=null) m.selected=null else m.go(0) }
     m.error?.let { msg->
         AlertDialog({m.error=null},title={Text("Foodify")},text={Text(msg)},

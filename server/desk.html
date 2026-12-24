@@ -14,11 +14,12 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1
 <div role=alert></div><main><section></section><aside></aside></main>
 <script>
 const $=s=>document.querySelector(s), picker=$('select')
-let token, role, timer
-async function api(path,body){
- const res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)})
+let token, role, tag=''
+async function api(path,body,seen=''){
+ const res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'If-None-Match':seen},body:JSON.stringify(body)})
  const data=await res.json()
  if(!res.ok)throw Error(data.error)
+ if(path==='orders')tag=res.headers.get('ETag')
  return data
 }
 function error(e){$('[role=alert]').textContent=e.message}
@@ -31,7 +32,7 @@ $('form').onsubmit=async e=>{
  for(const s of await api('menu'))if(role.admin||role.shop===s.id)el(picker,'option',s.name).value=s.id
  $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=$('#rider').hidden=!role.admin
  await refresh()
- timer=setInterval(()=>orders().catch(error),7000)
+ watch()
  }catch(e){error(e)}
 }
 picker.onchange=()=>refresh()
@@ -44,8 +45,15 @@ $('#rider').onclick=async()=>{
  const name=prompt('Rider name')
  if(name)try{prompt('Copy this rider key now. It will only be shown once.',(await api('rider',{name})).token)}catch(e){error(e)}
 }
-async function orders(){
- const all=await api('orders'),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
+async function watch(){
+ for(let down=false;;){
+ try{await orders(tag);if(down)await refresh();down=false}
+ catch(e){error(e);down=true}
+ await new Promise(done=>setTimeout(done,down?5000:300))
+ }
+}
+async function orders(seen){
+ const all=await api('orders',undefined,seen),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
  const rows=all.filter(o=>o.shop===picker.value)
  if(!rows.length)el(box,'article','No orders yet')
  for(const o of rows){

@@ -30,7 +30,7 @@ SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular
 2. Run `ios/preview.sh Customer` and open the app in `build/`. If a previous preview is running, quit it first. The preview uses the iOS views compiled for Apple Silicon macOS. `Shop` and `Rider` work the same way. **Foodify Preview.app** next to this folder is an older build without the redesign.
 3. Tap **Use FEAST5**, open **Stack & Co.**, add one burger and one fries. Open **Bag**. With delivery, RM 25.40 of food plus RM 3 delivery less RM 5 comes to RM 23.40. Pickup costs RM 20.40. Use a test name, 0123456789 and Unit 7, Test Street, KL. Choose **Place order**.
 4. Visit [the staff desk](http://127.0.0.1:8787/) on this Mac. Paste the key from Terminal and select Stack & Co. Advance the order through Preparing, Ready, On the way and Completed. Pickup skips On the way. A buyer or restaurant can cancel while Received.
-5. Keep **Orders** open. Updates arrive about every eight seconds. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
+5. Keep **Orders** open. Updates arrive as soon as the status changes. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
 
 ## Riders
 
@@ -47,6 +47,10 @@ An admin selects **Add a rider** on the staff desk to get a rider key. The servi
 | `POST /release` | Hand an order back before pickup. An admin can do this at any time |
 
 Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code, and the customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
+
+## Live updates
+
+Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The shop and rider apps can wait on `orders` and `offers` the same way.
 
 ## Mobile builds
 

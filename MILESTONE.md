@@ -11,7 +11,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 | Customer app | SwiftUI and Compose apps: browse, bag, checkout, order status, rating | Live map, dish options, online payment, accounts, push, transitions |
 | Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
 | Rider app | Native apps with a welcome screen only, plus server support for trips | Every rider screen, dispatch, earnings |
-| Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Live updates, accounts, hosting |
+| Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
 | Motion | Shared springs in both cores, used only on the welcome screens and Android panels | Everything in the motion table below |
 
 Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
@@ -67,13 +67,13 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 ### 1. Foundation
 
-- [ ] Commit the current native rewrite, which is staged but has never been committed.
+- [x] Commit the native rewrite.
 - [ ] Decide the public name (see Decisions).
-- [ ] Install Xcode. This Mac has only the command line tools, so the iOS app has not been built here for a phone or simulator.
+- [ ] Install an iOS simulator and launch all three iOS apps. Xcode is installed and they build, but none has been launched yet.
 - [x] Split each project into three apps and one shared core: `ios/{Customer,Shop,Rider,Core}` and `android/{customer,shop,rider,core}`. Core holds models, networking, colours, type, springs and shared controls.
 - [x] Keep the ID `my.foodify.app`. Add `my.foodify.shop` and `my.foodify.rider`.
 - [x] Server: add a rider role, assignment, a pickup code and rider location. Once a rider is assigned, only they can mark the order picked up or delivered.
-- [ ] Server: replace the 8-second polling with live updates.
+- [x] Server: replace the 8-second polling with live updates.
 - [x] Add the design tokens and illustrations to both cores, light and dark.
 - [ ] Bundle Plus Jakarta Sans in both cores. The apps use the system font until then.
 - [ ] Limit wrong pickup-code attempts.
@@ -121,7 +121,7 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 ### 5. Make it real
 
-- [ ] Hosted HTTPS service, managed database, backups, staging copy.
+- [ ] Hosted HTTPS service, managed database, backups, staging copy. Move live updates off one thread per waiting app.
 - [ ] Phone sign-in for all three roles. Tokens in Keychain and Keystore, not preferences.
 - [ ] Payments and refunds through a provider. Cash stays available.
 - [ ] Push notifications on both platforms.

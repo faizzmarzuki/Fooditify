@@ -30,6 +30,7 @@ struct Local: Codable {
     @Published var page = 0
     @Published var selected: String?
     private var revision = 0
+    private var seen = ""
     private var api: API { API(token:local.token) }
     init() {
         let defaults = UserDefaults.standard
@@ -65,7 +66,14 @@ struct Local: Codable {
         local.bag = b
         page = 2
     }
-    func refresh() async {
+    /// Keeps orders live while the app is on screen.
+    func watch() async {
+        while !Task.isCancelled {
+            await refresh(seen)
+            try? await Task.sleep(for:offline ? .seconds(5) : .milliseconds(300))
+        }
+    }
+    func refresh(_ known: String = "") async {
         revision += 1
         let start = revision
         do {
@@ -73,14 +81,17 @@ struct Local: Codable {
             guard revision == start else { return }
             shops = menu
             UserDefaults.standard.set(try JSONEncoder().encode(menu), forKey:"catalog")
-            let history: [Order] = try await api.request("orders")
+            offline = false
+            let reply = try await api.send("orders", seen:known)
+            let history = try JSONDecoder().decode([Order].self, from:reply.data)
             guard revision == start else { return }
+            seen = reply.tag
             local.orders = history
             offline = false
             if !busy, let pending = local.pending, history.contains(where: { $0.id == pending.id }) {
                 finish()
             }
-        } catch { if revision == start { offline = true } }
+        } catch { if revision == start && !Task.isCancelled { offline = true } }
     }
     func finish() {
         local.pending = nil

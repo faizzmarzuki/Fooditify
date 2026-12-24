@@ -104,11 +104,7 @@ struct Content: View {
         .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
         .task(id:phase) {
             guard phase == .active else { return }
-            await m.refresh()
-            while !Task.isCancelled {
-                do { try await Task.sleep(for:.seconds(8)) } catch { break }
-                if m.page == 3 || m.local.pending != nil { await m.refresh() }
-            }
+            await m.watch()
         }
         .alert("Foodify",isPresented:Binding(get:{m.error != nil},set:{_ in m.error=nil})) {
             Button("OK") { m.error=nil }

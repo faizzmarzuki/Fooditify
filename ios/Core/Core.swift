@@ -27,16 +27,22 @@ struct API {
     private let base = "http://127.0.0.1:8787/"
     init(token: String) { self.token = token }
     func request<T: Decodable>(_ path: String, _ body: Data? = nil) async throws -> T {
-        var r = URLRequest(url: URL(string:base + path)!, timeoutInterval:8)
+        try JSONDecoder().decode(T.self, from:await send(path, body).data)
+    }
+    /// Pass the tag of the last reply as seen to wait up to 25 seconds for a different one.
+    func send(_ path: String, _ body: Data? = nil, seen: String = "") async throws -> (data: Data, tag: String) {
+        var r = URLRequest(url: URL(string:base + path)!, timeoutInterval:seen.isEmpty ? 8 : 35)
+        if !seen.isEmpty { r.setValue(seen, forHTTPHeaderField:"If-None-Match") }
         r.setValue("Bearer " + token, forHTTPHeaderField:"Authorization")
         if let body {
             r.httpMethod = "POST"; r.httpBody = body
             r.setValue("application/json", forHTTPHeaderField:"Content-Type")
         }
         let (data, res) = try await URLSession.shared.data(for:r)
-        if (res as? HTTPURLResponse)?.statusCode == 400 {
+        let http = res as? HTTPURLResponse
+        if http?.statusCode == 400 {
             throw try JSONDecoder().decode(Rejected.self, from:data)
         }
-        return try JSONDecoder().decode(T.self, from:data)
+        return (data, http?.value(forHTTPHeaderField:"ETag") ?? "")
     }
 }
