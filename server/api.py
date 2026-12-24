@@ -1,4 +1,5 @@
 """Foodify development service. Bind to loopback only."""
+import base64
 import hashlib
 import json
 import os
@@ -43,10 +44,37 @@ def initialize():
         (id TEXT PRIMARY KEY, data TEXT, seller TEXT);
         CREATE TABLE IF NOT EXISTS riders
         (id TEXT PRIMARY KEY, data TEXT, key TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS photos
+        (id TEXT PRIMARY KEY, data BLOB);
         """)
         for sid, shop in SHOPS.items():
             db.execute('INSERT OR IGNORE INTO shops VALUES(?,?,?)',
                        (sid, json.dumps(shop), None))
+
+
+def priced(sen):
+    require(type(sen) is int and 0 < sen <= 100000, 'Invalid price')
+    return sen
+
+
+def add(db, shop, dish):
+    """Put a new dish on the menu. The app picks the id, so a retry after a lost reply adds it once."""
+    did = dish['id']
+    require(re.fullmatch('[a-fA-F0-9-]{36}', did), 'Invalid dish')
+    if any(i['id'] == did for i in shop['items']):
+        return
+    require(isinstance(dish['name'], str) and isinstance(dish['detail'], str), 'Invalid dish')
+    name, detail = ' '.join(dish['name'].split()), ' '.join(dish['detail'].split())
+    require(1 <= len(name) <= 60, 'Enter a name of up to 60 letters')
+    require(len(detail) <= 200, 'Keep the description under 200 letters')
+    require(all(i['name'].lower() != name.lower() for i in shop['items']), f'{name} is already on your menu')
+    require(len(shop['items']) < 100, 'A menu can have up to 100 dishes')
+    # shortcut: trusts invited shops on the photo's pixel size, check it before shops can sign themselves up
+    photo = base64.b64decode(dish['photo'], validate=True)
+    require(photo.startswith(b'\xff\xd8\xff') and len(photo) <= 500000, 'Choose another photo')
+    require(not db.execute('SELECT 1 FROM photos WHERE id=?', (did,)).fetchone(), 'Invalid dish')
+    shop['items'].append(dict(id=did, name=name, detail=detail, price=priced(dish['price'])))
+    db.execute('INSERT INTO photos VALUES(?,?)', (did, photo))
 
 
 def checkout(body, shop):
@@ -194,10 +222,23 @@ def handle(db, route, key, body):
         shop = json.loads(db.execute('SELECT data FROM shops WHERE id=?', (sid,)).fetchone()[0])
         if route == 'POST /menu':
             require(admin or seller == (sid,), 'Access denied')
-            if 'item' in body:
-                item = next(i for i in shop['items'] if i['id'] == body['item'])
-                require(type(body['price']) is int and 0 < body['price'] <= 100000, 'Invalid price')
-                item.update(price=body['price'], sold=bool(body['sold']))
+            if 'add' in body:
+                add(db, shop, body['add'])
+            elif 'remove' in body:
+                left = [i for i in shop['items'] if i['id'] != body['remove']]
+                if len(left) < len(shop['items']):  # Only this shop's own photos.
+                    db.execute('DELETE FROM photos WHERE id=?', (body['remove'],))
+                shop['items'] = left
+            elif 'item' in body:
+                item = next((i for i in shop['items'] if i['id'] == body['item']), None)
+                require(item, 'This dish is no longer on your menu')
+                # Each is optional, so marking a dish sold out cannot undo a price changed elsewhere.
+                require('price' in body or 'sold' in body, 'Nothing to change')
+                if 'price' in body:
+                    item['price'] = priced(body['price'])
+                if 'sold' in body:
+                    require(type(body['sold']) is bool, 'Choose available or sold out')
+                    item['sold'] = body['sold']
             else:
                 shop['closed'] = bool(body['closed'])
             db.execute('UPDATE shops SET data=? WHERE id=?', (json.dumps(shop), sid))
@@ -232,6 +273,9 @@ def handle(db, route, key, body):
         order['rating'] = body['rating']
     elif body['status'] == 'Cancelled' and stage == 'Received':
         order['status'] = 'Cancelled'
+        if staff and 'reason' in body:
+            require(isinstance(body['reason'], str) and 1 <= len(body['reason'].strip()) <= 120, 'Choose a reason')
+            order['reason'] = body['reason'].strip()
     else:
         steps = [s for s in STEPS if not order['pickup'] or s != 'On the way']
         require((staff or mine) and stage in steps[:-1] and body['status'] == steps[steps.index(stage)+1],
@@ -248,6 +292,9 @@ def handle(db, route, key, body):
                     db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), body['id']))
                     db.commit()  # The error below would undo the count.
                     raise ValueError('Check the pickup code')
+        if body['status'] == 'Preparing' and 'mins' in body:
+            require(type(body['mins']) is int and 5 <= body['mins'] <= 120, 'Choose 5 to 120 minutes')
+            order.update(mins=body['mins'], due=int(time.time()) + body['mins'] * 60)
         order['status'] = body['status']
     db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), body["id"]))
     return view(db, order, role)
@@ -280,8 +327,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == '/' and self.command == 'GET':
                 return self.reply(200, (ROOT / 'desk.html').read_bytes(), 'text/html')
+            if self.path.startswith('/photo/') and self.command == 'GET':
+                with closing(sqlite3.connect(DB)) as db:
+                    row = db.execute('SELECT data FROM photos WHERE id=?', (self.path[7:],)).fetchone()
+                # A dish keeps its photo for life, so apps can keep it too.
+                return self.reply(200, row[0], 'image/jpeg', cache='public, max-age=31536000, immutable') if row \
+                    else self.reply(404, b'{"error":"No photo"}')
             size = int(self.headers.get('Content-Length', 0))
-            require(0 <= size <= 16384, 'Invalid request size')
+            require(0 <= size <= (700000 if self.path == '/menu' else 16384), 'Invalid request size')
             body = json.loads(self.rfile.read(size)) if size else {}
             require(isinstance(body, dict), 'Expected object')
             key = self.headers.get('Authorization', '').removeprefix('Bearer ')
@@ -296,10 +349,11 @@ class Handler(BaseHTTPRequestHandler):
 
     do_POST = do_GET
 
-    def reply(self, code, data, mime='application/json', tag=''):
+    def reply(self, code, data, mime='application/json', tag='', cache='no-store'):
         self.send_response(code)
-        self.send_header('Content-Type', mime + '; charset=utf-8')
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Type', mime if mime == 'image/jpeg' else mime + '; charset=utf-8')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cache-Control', cache)
         if tag:
             self.send_header('ETag', tag)
         self.send_header('X-Frame-Options', 'DENY')

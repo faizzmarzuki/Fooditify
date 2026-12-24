@@ -1,4 +1,5 @@
 import api
+import base64
 import json
 import tempfile
 import threading
@@ -37,6 +38,14 @@ class HTTP(unittest.TestCase):
                     self.assertEqual(send('orders', token=api.ADMIN), [order])
                     send('update', dict(id=data['id'], status='Preparing'), api.ADMIN)
                     self.assertEqual(send('orders')[0]['status'], 'Preparing')
+
+                    photo = b'\xff\xd8\xff' + bytes(400000)
+                    dish = dict(id=str(uuid.uuid4()), name='New', detail='', price=900, photo=base64.b64encode(photo).decode())
+                    send('menu', dict(shop='pizza', add=dish), api.ADMIN)
+                    with urlopen(base + 'photo/' + dish['id'], timeout=5) as response:
+                        self.assertEqual((response.read(), response.headers['Content-Type']), (photo, 'image/jpeg'))
+                    with self.assertRaises(HTTPError):
+                        urlopen(base + 'photo/' + str(uuid.uuid4()), timeout=5)
                 finally:
                     server.shutdown()
 

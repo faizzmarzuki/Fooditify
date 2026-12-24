@@ -38,9 +38,11 @@ enum Motion {
     static let pop = Animation.spring(response:0.5, dampingFraction:0.6)
 }
 
+/// A photo that ships with the app, or one a shop added, which is kept on the phone after the first look.
 struct Photo: View {
     let id: String
     var logo = false
+    @State private var fetched: NativeImage?
     @MainActor private static let cache = NSCache<NSString, NativeImage>()
 
     private var photo: NativeImage? {
@@ -53,7 +55,7 @@ struct Photo: View {
 
     var body: some View {
         GeometryReader { g in
-            if let photo {
+            if let photo = photo ?? fetched {
                 #if os(macOS)
                 let image = Image(nsImage: photo)
                 #else
@@ -63,6 +65,18 @@ struct Photo: View {
                 .resizable().aspectRatio(contentMode:logo ? .fit : .fill)
                 .frame(width:g.size.width,height:g.size.height).clipped()
                 .accessibilityHidden(true)
+            } else { Color.line }
+        }
+        .task(id:id) {
+            fetched = nil
+            guard !logo, photo == nil, let url = URL(string:API.base+"photo/"+id) else { return }
+            while !Task.isCancelled {
+                if let (data,_) = try? await URLSession.shared.data(from:url), let image = NativeImage(data:data) {
+                    Self.cache.setObject(image,forKey:id as NSString)
+                    fetched = image
+                    return
+                }
+                try? await Task.sleep(for:.seconds(5))
             }
         }
     }
@@ -130,25 +144,5 @@ struct Notice: View {
             Text(title).font(.title3.bold())
             Text(detail).foregroundStyle(Color.muted)
         }.multilineTextAlignment(.center).frame(maxWidth:.infinity)
-    }
-}
-
-/// First screen of an app whose own screens are not built yet.
-struct Welcome: View {
-    let art, title, detail: String
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var calm
-    var body: some View {
-        ScrollView {
-            VStack(spacing:16) {
-                Wordmark().frame(width:150,height:58)
-                Art(name:art).frame(maxWidth:420).scaleEffect(shown || calm ? 1 : 0.85)
-                Text(title).font(.largeTitle.bold())
-                Text(detail).foregroundStyle(Color.muted)
-            }.multilineTextAlignment(.center).padding(24).frame(maxWidth:.infinity)
-        }
-        .defaultScrollAnchor(.center)
-        .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea())
-        .onAppear { withAnimation(Motion.pop) { shown = true } }
     }
 }

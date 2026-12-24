@@ -67,7 +67,15 @@ struct Local: Codable {
         b.shop = order?.shop ?? ""
         b.note = ""; b.promo = ""; b.id = UUID().uuidString
         local.bag = b
+        prune()
         page = 2
+    }
+    /// Takes out dishes the shop no longer sells, which the bag could not show or remove.
+    private func prune() {
+        guard local.pending == nil, lines.count < bag.qty.count else { return }
+        let left = Set(lines.map(\.id))
+        local.bag.qty = bag.qty.filter { left.contains($0.key) }
+        error = "A dish is no longer on the menu, so it isn’t in your bag."
     }
     /// Keeps orders live while the app is on screen.
     func watch() async {
@@ -83,6 +91,7 @@ struct Local: Codable {
             let menu: [Shop] = try await api.request("menu")
             guard revision == start else { return }
             shops = menu
+            prune()
             UserDefaults.standard.set(try JSONEncoder().encode(menu), forKey:"catalog")
             offline = false
             let reply = try await api.send("orders", seen:known)

@@ -80,18 +80,3 @@ val Round=RoundedCornerShape(20.dp)
         Text(detail,color=palette.muted,textAlign=TextAlign.Center)
     }
 }
-/** First screen of an app whose own screens are not built yet. */
-@Composable fun Welcome(@DrawableRes art:Int,title:String,detail:String){
-    val scale=remember { Animatable(.85f) }
-    LaunchedEffect(Unit){ scale.animateTo(1f,Motion.pop()) }
-    Surface(Modifier.fillMaxSize()){
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp,Alignment.CenterVertically)){
-            Wordmark(Modifier.size(150.dp,58.dp))
-            Image(painterResource(art),null,Modifier.widthIn(max=420.dp).fillMaxWidth().aspectRatio(4/3f)
-                .graphicsLayer { scaleX=scale.value;scaleY=scale.value })
-            Heading(title)
-            Text(detail,color=palette.muted,textAlign=TextAlign.Center)
-        }
-    }
-}

@@ -52,12 +52,12 @@ extension Content {
     private func headline(_ o: Order,_ shop: String,_ area: String) -> (String,String) {
         switch o.status {
         case "Received": ("Order sent","Waiting for \(shop) to accept it.")
-        case "Preparing": ("Cooking now","\(shop) is making your food.")
+        case "Preparing": ("Cooking now","\(shop) is making your food."+(o.due.flatMap { $0 > Date.now.timeIntervalSince1970 ? " Ready around \(clock($0))." : nil } ?? ""))
         case "Ready": o.pickup ? ("Ready to collect","Show order #\(o.id.prefix(8)) at \(shop), \(area).")
             : ("Packed and ready",o.riderName.map { "\($0) is collecting your food." } ?? "Waiting for a rider.")
         case "On the way": ("On the way","\(o.riderName ?? shop) is bringing your food.")
         case "Completed": ("Enjoy your food",o.pickup ? "Your order was collected." : "Your order was delivered.")
-        default: ("Order cancelled","There is nothing to pay.")
+        default: ("Order cancelled",(o.reason.map { "\(shop) declined it: \($0). " } ?? "")+"There is nothing to pay.")
         }
     }
 }
@@ -77,28 +77,6 @@ private struct Scene: View {
             default: Art(name:"order-cancelled")
             }
         }.frame(maxWidth:.infinity).frame(height:270)
-    }
-}
-
-/// Steam rising from the wok in shop-kitchen, which is drawn on an 800 by 600 page.
-private struct Steam: View {
-    var body: some View {
-        Loop { t in
-            Canvas { page, size in
-                let unit = min(size.width/800,size.height/600)
-                page.translateBy(x:(size.width-800*unit)/2,y:(size.height-600*unit)/2)
-                page.scaleBy(x:unit,y:unit)
-                for k in 0..<4 {
-                    let life = (t/2.4+Double(k)/4).truncatingRemainder(dividingBy:1)
-                    let x = 214+Double(k)*20+sin(life*6+Double(k))*7, y = 300-life*130
-                    var wisp = Path()
-                    wisp.move(to:.init(x:x,y:y))
-                    wisp.addCurve(to:.init(x:x,y:y-46),control1:.init(x:x-14,y:y-16),control2:.init(x:x+14,y:y-28))
-                    page.opacity = sin(life * .pi)*0.8
-                    page.stroke(wisp,with:.color(.white),style:.init(lineWidth:7,lineCap:.round))
-                }
-            }
-        }.accessibilityHidden(true)
     }
 }
 

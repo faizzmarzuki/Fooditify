@@ -1,0 +1,176 @@
+import SwiftUI
+import ImageIO
+
+struct Desk: Codable { let admin: Bool; let shop: String }
+/// An order as the kitchen sees it.
+struct Ticket: Codable, Identifiable, Equatable {
+    let id, status, summary, created: String
+    let total: Int
+    let pickup: Bool
+    let name, phone, address, note: String
+    var riderName: String?, code: String?
+    /// The time the shop gave itself, and when that runs out in seconds since 1970.
+    var mins: Int?, due: Double?
+    var number: String { "#"+id.prefix(8) }
+    var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
+}
+
+/// A dish being written. The id stays the same until it is saved, so trying again cannot add it twice.
+struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, photo: Data? }
+
+@MainActor final class Store: ObservableObject {
+    // shortcut: the key sits in app preferences, move it to Keychain with phone sign-in (milestone step 5)
+    @Published private(set) var key: String { didSet { box.set(key,forKey:"key") } }
+    @Published private(set) var shop: Shop?
+    @Published private var tickets: [Ticket] = []
+    /// False until the first answer, so the board never claims there are no orders before it knows.
+    @Published private(set) var loaded = false
+    /// The prep time used last, offered first on the next order.
+    var usual: Int { box.object(forKey:"mins") as? Int ?? 15 }
+    @Published private(set) var offline = false
+    @Published private(set) var busy = false
+    @Published var error: String?
+    /// Counts failures, so the same message can shake again.
+    @Published private(set) var fails = 0
+    /// The dish whose change the server just confirmed.
+    @Published var saved: String?
+    /// Kept here so an order can be answered halfway through writing a dish.
+    @Published var draft: Draft?
+    private let seed: [Shop]
+    private let box: UserDefaults
+    private var revision = 0
+    private var seen = ""
+    private var api: API { API(token:key) }
+
+    var fresh: [Ticket] { tickets.filter { $0.status == "Received" }.sorted { $0.placed < $1.placed } }
+    var cooking: [Ticket] { tickets.filter { $0.status == "Preparing" }.sorted { ($0.due ?? $0.placed) < ($1.due ?? $1.placed) } }
+    /// Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected.
+    var ready: [Ticket] {
+        tickets.filter { $0.status == "Ready" || $0.status == "On the way" && $0.riderName == nil }.sorted { $0.placed < $1.placed }
+    }
+
+    init(box: UserDefaults = .standard) {
+        self.box = box
+        let data = Bundle.main.url(forResource:"menu",withExtension:"json").flatMap { try? Data(contentsOf:$0) }
+        seed = (try? JSONDecoder().decode([Shop].self,from:data ?? Data())) ?? []
+        key = box.string(forKey:"key") ?? ""
+        shop = seed.first { $0.id == box.string(forKey:"shop") }
+    }
+    private func fail(_ msg: String) { error = msg; fails += 1 }
+
+    func signIn(_ text: String) {
+        let entry = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard entry.range(of:"^[A-Za-z0-9_-]{32,128}$",options:.regularExpression) != nil else {
+            return fail("That isn’t a shop key. Copy the whole key.")
+        }
+        act { [self] in
+            let desk: Desk
+            do { desk = try await API(token:entry).request("staff") }
+            catch is Rejected { throw Rejected(error:"This key doesn’t work. Ask for a new one.") }
+            if desk.admin { throw Rejected(error:"That is the admin key. Use the key for your shop.") }
+            box.set(desk.shop,forKey:"shop")
+            shop = seed.first { $0.id == desk.shop }
+            key = entry
+        }
+    }
+    func signOut(_ why: String? = nil) {
+        revision += 1
+        key = ""; draft = nil; tickets = []; loaded = false; seen = ""; offline = false
+        box.removeObject(forKey:"shop")
+        error = why
+    }
+    func open(_ on: Bool) {
+        act { [self] in shop = try await api.request("menu",body(["shop":shop?.id ?? "","closed":!on])) }
+    }
+    func price(_ d: Dish,_ sen: Int) { change(d.id,["item":d.id,"price":sen]) }
+    func sold(_ d: Dish,_ on: Bool) { change(d.id,["item":d.id,"sold":on]) }
+    func remove(_ d: Dish) { change(nil,["remove":d.id]) }
+    func add(_ d: Draft) {
+        change(d.id,["add":["id":d.id,"name":d.name,"detail":d.detail,"price":d.sen,"photo":d.photo?.base64EncodedString() ?? ""]])
+    }
+    private func change(_ done: String?,_ fields: [String:Any]) {
+        act { [self] in
+            saved = nil
+            shop = try await api.request("menu",body(fields.merging(["shop":shop?.id ?? ""]) { $1 }))
+            saved = done
+            if draft?.id == done { draft = nil }
+        }
+    }
+    func choose(_ photo: Data?) async {
+        let small = await Task.detached { photo.flatMap(shrink) }.value
+        if let small { draft?.photo = small } else { fail("That photo couldn’t be opened. Choose another one.") }
+    }
+    func accept(_ t: Ticket,_ mins: Int) {
+        box.set(mins,forKey:"mins")
+        update(t,["status":"Preparing","mins":mins])
+    }
+    func decline(_ t: Ticket,_ why: String) { update(t,["status":"Cancelled","reason":why]) }
+    func advance(_ t: Ticket,_ status: String) { update(t,["status":status]) }
+    private func update(_ t: Ticket,_ fields: [String:Any]) {
+        act { [self] in
+            let next: Ticket = try await api.request("update",body(fields.merging(["id":t.id]) { $1 }))
+            tickets = tickets.map { $0.id == next.id ? next : $0 }
+        }
+    }
+    private func body(_ fields: [String:Any]) -> Data { try! JSONSerialization.data(withJSONObject:fields) }
+    private func act(_ what: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            do {
+                try await what()
+                revision += 1
+                offline = false
+            } catch let no as Rejected {
+                fail(no.error)
+                if !key.isEmpty { await refresh() }
+            } catch { offline = true; fail("Couldn’t reach Foodify. Check the connection and try again.") }
+            busy = false
+        }
+    }
+
+    /// Keeps the board live while the app is on screen.
+    func watch() async {
+        while !Task.isCancelled {
+            await refresh(wait:true)
+            try? await Task.sleep(for:.milliseconds(offline ? 5000 : 300))
+        }
+    }
+    private func refresh(wait: Bool = false) async {
+        revision += 1
+        let start = revision
+        do {
+            // A replaced key is not refused by the other requests, so ask about it first.
+            let desk: Desk
+            do { desk = try await api.request("staff") }
+            catch is Rejected {
+                if start == revision { signOut("Your shop key was replaced. Sign in with the new one.") }
+                return
+            }
+            let menu: [Shop] = try await api.request("menu")
+            guard start == revision else { return }
+            shop = menu.first { $0.id == desk.shop } ?? shop
+            offline = false
+            let next = try await api.send("orders",seen:wait ? seen : "")
+            guard start == revision else { return }
+            tickets = try JSONDecoder().decode([Ticket].self,from:next.data).filter { !["Completed","Cancelled"].contains($0.status) }
+            seen = next.tag
+            loaded = true
+        } catch {
+            if !Task.isCancelled && start == revision { offline = true }
+        }
+    }
+}
+
+/// Small enough to load fast. Saving it again also drops the place the photo was taken.
+func shrink(_ photo: Data) -> Data? {
+    let size = [kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:800] as CFDictionary
+    let out = NSMutableData()
+    guard let source = CGImageSourceCreateWithData(photo as CFData,nil),
+          let image = CGImageSourceCreateThumbnailAtIndex(source,0,size),
+          let file = CGImageDestinationCreateWithData(out,"public.jpeg" as CFString,1,nil) else { return nil }
+    CGImageDestinationAddImage(file,image,[kCGImageDestinationLossyCompressionQuality:0.8] as CFDictionary)
+    return CGImageDestinationFinalize(file) ? out as Data : nil
+}

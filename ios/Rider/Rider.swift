@@ -48,64 +48,6 @@ struct Rider: View {
     }
 }
 
-/// Scrolls its content above controls that stay within reach of a thumb.
-private struct Page<V: View, C: View>: View {
-    @ViewBuilder let content: V
-    @ViewBuilder let controls: C
-    var body: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:16) { content }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
-        }
-        .safeAreaInset(edge:.bottom,spacing:0) {
-            VStack(spacing:10) { controls }.padding(.horizontal,18).padding(.vertical,12)
-                .frame(maxWidth:.infinity).background(Color.surface)
-        }
-    }
-}
-private struct Title: View {
-    let title, detail: String
-    var body: some View {
-        VStack(alignment:.leading,spacing:4) {
-            Text(title).font(.largeTitle.bold())
-            Text(detail).font(.body).foregroundStyle(Color.muted)
-        }.accessibilityElement(children:.combine)
-    }
-}
-/// The last failure, next to the control that caused it. It shakes once.
-private struct Problem: View {
-    @ObservedObject var m: Store
-    @Environment(\.accessibilityReduceMotion) private var calm
-    var body: some View {
-        if let error = m.error {
-            Text(error).bold().foregroundStyle(Color.sambal).frame(maxWidth:.infinity,alignment:.leading)
-                .keyframeAnimator(initialValue:0.0,trigger:m.fails) { [calm] text,x in text.offset(x:calm ? 0 : x) } keyframes: { _ in
-                    LinearKeyframe(-10,duration:0.06); LinearKeyframe(10,duration:0.08)
-                    LinearKeyframe(-7,duration:0.08); LinearKeyframe(5,duration:0.08); LinearKeyframe(0,duration:0.08)
-                }
-                .onChange(of:m.fails,initial:true) { AccessibilityNotification.Announcement(error).post() }
-                .sensoryFeedback(.error,trigger:m.fails)
-        }
-    }
-}
-private struct Big: View {
-    let label: String
-    var enabled = true
-    let tap: () -> Void
-    var body: some View {
-        Button(action:tap) { Text(label).frame(minHeight:32).action() }
-            .buttonStyle(Press()).disabled(!enabled).opacity(enabled ? 1 : 0.45)
-    }
-}
-private struct Quiet: View {
-    let label: String
-    let tap: () -> Void
-    var body: some View {
-        Button(action:tap) {
-            Text(label).fontWeight(.semibold).multilineTextAlignment(.center).padding(.horizontal,16)
-                .frame(maxWidth:.infinity,minHeight:52).overlay { Capsule().stroke(Color.muted,lineWidth:1) }.contentShape(Capsule())
-        }.buttonStyle(Press())
-    }
-}
 private struct Place: View {
     let photo, name, detail: String
     var body: some View {
@@ -118,12 +60,6 @@ private struct Place: View {
         }.accessibilityElement(children:.combine)
     }
 }
-private struct Entry: ViewModifier {
-    func body(content: Self.Content) -> some View {
-        content.textFieldStyle(.plain).padding(16).overlay { RoundedRectangle(cornerRadius:14).stroke(Color.muted,lineWidth:1.5) }
-    }
-}
-
 /// Follows the finger and acts only when dragged to the end. Springs back if released early or refused.
 private struct Slide: View {
     let label: String
@@ -183,7 +119,7 @@ private struct SignIn: View {
             #endif
                 .modifier(Entry())
         } controls: {
-            Problem(m:m)
+            Problem(error:m.error,fails:m.fails)
             Big(label:m.busy ? "Checking…" : "Sign in",enabled:!key.isEmpty && !m.busy) { m.signIn(key) }
         }
     }
@@ -220,7 +156,7 @@ private struct Home: View {
             privacy
             #endif
         } controls: {
-            Problem(m:m)
+            Problem(error:m.error,fails:m.fails)
             ZStack(alignment:.bottom) {
                 if let offer {
                     card(offer).id(offer.id).transition(calm ? .opacity : .move(edge:.bottom).combined(with:.opacity))
@@ -321,7 +257,7 @@ private struct Collect: View {
             }.frame(maxWidth:.infinity,alignment:.leading).panel()
             Button("Hand this order back") { ask=true }.foregroundStyle(Color.sambal).frame(minHeight:48).disabled(m.busy)
         } controls: {
-            Problem(m:m)
+            Problem(error:m.error,fails:m.fails)
             if ready { Big(label:m.busy ? "Checking…" : "Collect order",enabled:code.count == 4 && !m.busy) { m.collect(t,code) } }
         }
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:ready)
@@ -357,7 +293,7 @@ private struct Deliver: View {
                 if let note = t.note, !note.isEmpty { Text("Note: "+note) }
             }.frame(maxWidth:.infinity,alignment:.leading).panel()
         } controls: {
-            Problem(m:m)
+            Problem(error:m.error,fails:m.fails)
             Slide(label:"Slide when delivered",busy:m.busy) { m.deliver(t) }
         }
     }

@@ -88,12 +88,12 @@ import kotlin.math.*
 }
 private fun headline(o:Order,shop:String,area:String)=when(o.status){
     "Received" -> "Order sent" to "Waiting for $shop to accept it."
-    "Preparing" -> "Cooking now" to "$shop is making your food."
+    "Preparing" -> "Cooking now" to "$shop is making your food."+(o.due?.takeIf { it>System.currentTimeMillis()/1000 }?.let { " Ready around ${clock(it)}." }.orEmpty())
     "Ready" -> if(o.pickup) "Ready to collect" to "Show order #${o.id.take(8)} at $shop, $area."
         else "Packed and ready" to (o.riderName?.let { "$it is collecting your food." }?:"Waiting for a rider.")
     "On the way" -> "On the way" to "${o.riderName?:shop} is bringing your food."
     "Completed" -> "Enjoy your food" to (if(o.pickup) "Your order was collected." else "Your order was delivered.")
-    else -> "Order cancelled" to "There is nothing to pay."
+    else -> "Order cancelled" to (o.reason?.let { "$shop declined it: $it. " }.orEmpty()+"There is nothing to pay.")
 }
 /** What the customer can still do with an order. */
 @Composable internal fun Actions(m:Store,o:Order,reorder:()->Unit){
@@ -116,23 +116,5 @@ private fun headline(o:Order,shop:String,area:String)=when(o.status){
         "On the way" -> Ride()
         "Completed" -> Art(R.drawable.order_delivered)
         else -> Art(R.drawable.order_cancelled)
-    }
-}
-/** Steam rising from the wok in shop_kitchen, which is drawn on an 800 by 600 page. */
-@Composable private fun Steam(){
-    val t=loop(2400)
-    Canvas(Modifier.fillMaxSize()){
-        val unit=min(size.width/800,size.height/600)
-        translate((size.width-800*unit)/2,(size.height-600*unit)/2){
-            scale(unit,unit,Offset.Zero){
-                repeat(4){ k->
-                    val life=(t.value+k/4f)%1
-                    val x=214+k*20+sin(life*6+k)*7
-                    val y=300-life*130
-                    val wisp=Path().apply { moveTo(x,y);cubicTo(x-14,y-16,x+14,y-28,x,y-46) }
-                    drawPath(wisp,Color.White,alpha=sin(life*PI).toFloat()*.8f,style=Stroke(7f,cap=StrokeCap.Round))
-                }
-            }
-        }
     }
 }

@@ -6,7 +6,7 @@ kind="${1:-Customer}"
 app="build/Foodify $kind Preview.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -module-cache-path "${MODULE_CACHE:-build/modules}" ios/Core/*.swift ios/"$kind"/*.swift -o "$app/Contents/MacOS/Foodify"
-cp android/core/src/main/assets/menu.json android/core/src/main/res/drawable-nodpi/* design/illustrations/*.svg "$app/Contents/Resources/"
+cp android/core/src/main/assets/* android/core/src/main/res/drawable-nodpi/* design/illustrations/*.svg "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

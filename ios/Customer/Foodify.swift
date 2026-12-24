@@ -256,6 +256,7 @@ struct Content: View {
         details(s)
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
+        if s.items.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"This restaurant is still setting up its menu.") }
         ForEach(s.items) { dish($0,s) }
     }
     func dish(_ i:Dish,_ s:Shop) -> some View {
@@ -340,6 +341,7 @@ struct Content: View {
                 }
                 Text(o.status).font(.title3.bold()).foregroundStyle(Color.ink)
                 if o.status == "Cancelled" { Art(name:"order-cancelled").frame(maxWidth:.infinity,maxHeight:130) }
+                if let why = o.reason { Text("The shop declined it: \(why).") }
                 Text(o.summary)
                 Text((o.pickup ? "Pickup" : "Delivery")+" · "+rm(o.total))
                 if o.active {

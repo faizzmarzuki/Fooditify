@@ -1,5 +1,7 @@
+import base64
 import api
 import tempfile
+import time
 import unittest
 import uuid
 import sqlite3
@@ -83,6 +85,73 @@ class Orders(unittest.TestCase):
         self.call('assign', dict(shop='burger'), api.ADMIN)
         with self.assertRaises(ValueError):
             self.call('menu', item, self.seller)
+
+    def test_menu_parts(self):
+        def burger():
+            return next(i for s in self.call('menu') if s['id'] == 'burger' for i in s['items'] if i['id'] == 'burger')
+        self.call('menu', dict(shop='burger', item='burger', price=2150), self.seller)
+        self.assertEqual((burger()['price'], burger().get('sold', False)), (2150, False))
+        self.call('menu', dict(shop='burger', item='burger', sold=True), self.seller)
+        self.assertEqual((burger()['price'], burger()['sold']), (2150, True))
+        for bad in ({}, dict(price=0), dict(price=100001), dict(price=True), dict(price='5'), dict(sold='no')):
+            with self.assertRaises(ValueError):
+                self.call('menu', dict(bad, shop='burger', item='burger'), self.seller)
+        self.assertEqual((burger()['price'], burger()['sold']), (2150, True))
+
+    def test_dishes(self):
+        def items(shop='burger'):
+            return next(s for s in self.call('menu') if s['id'] == shop)['items']
+        def photos():
+            with closing(sqlite3.connect(api.DB)) as db:
+                return [r[0] for r in db.execute('SELECT id FROM photos')]
+        jpeg = base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()
+        dish = dict(id=str(uuid.uuid4()), name=' Nasi  lemak, large ', detail='', price=1250, photo=jpeg)
+        for user in (self.user, self.other):
+            with self.assertRaises(ValueError):
+                self.call('menu', dict(shop='burger', add=dish), user)
+        with self.assertRaises(ValueError):
+            self.call('menu', dict(shop='pizza', add=dish), self.seller)
+        for bad in (dict(name=' '), dict(name='x' * 61), dict(name='sea salt FRIES'), dict(price=0), dict(id='../desk'),
+                    dict(photo=''), dict(photo=base64.b64encode(b'<script>').decode()),
+                    dict(photo=base64.b64encode(b'\xff\xd8\xff' + bytes(500000)).decode())):
+            with self.assertRaises(ValueError):
+                self.call('menu', dict(shop='burger', add=dict(dish, **bad)), self.seller)
+        self.assertEqual((len(items()), photos()), (2, []))
+        for _ in range(2):  # The second is a retry.
+            self.call('menu', dict(shop='burger', add=dish), self.seller)
+        self.assertEqual([i['name'] for i in items()][2:], ['Nasi lemak, large'])
+        order = dict(self.order, qty={dish['id']: 2}, pickup=True, promo='', total=2500)
+        self.assertEqual(self.call('orders', order)['summary'], '2 × Nasi lemak, large')
+
+        self.call('menu', dict(shop='pizza', remove=dish['id']), api.ADMIN)
+        self.assertEqual(photos(), [dish['id']])
+        for _ in range(2):
+            self.call('menu', dict(shop='burger', remove=dish['id']), self.seller)
+        self.assertEqual((len(items()), photos()), (2, []))
+        self.assertEqual(self.call('orders')[0]['summary'], '2 × Nasi lemak, large')
+        with self.assertRaises(ValueError):
+            self.call('orders', dict(order, id=str(uuid.uuid4())))
+        with self.assertRaises(ValueError):
+            self.call('menu', dict(shop='burger', item=dish['id'], sold=True), self.seller)
+
+    def test_shop_answers(self):
+        self.call('orders', self.order)
+        accept = dict(id=self.order['id'], status='Preparing', mins=15)
+        for bad in (0, 500, '15', True):
+            with self.assertRaisesRegex(ValueError, 'minutes'):
+                self.call('update', dict(accept, mins=bad), self.seller)
+        start = int(time.time())
+        self.call('update', accept, self.seller)
+        seen = self.call('orders')[0]
+        self.assertEqual((seen['status'], seen['mins']), ('Preparing', 15))
+        self.assertAlmostEqual(seen['due'], start + 900, delta=5)
+        late = dict(self.order, id=str(uuid.uuid4()))
+        self.call('orders', late)
+        decline = dict(id=late['id'], status='Cancelled', reason='Too busy')
+        with self.assertRaisesRegex(ValueError, 'reason'):
+            self.call('update', dict(decline, reason=' '), self.seller)
+        self.call('update', decline, self.seller)
+        self.assertEqual(self.call('orders')[0]['reason'], 'Too busy')
 
     def rider(self, online=True):
         key = self.call('rider', dict(name='Aina'), api.ADMIN)['token']

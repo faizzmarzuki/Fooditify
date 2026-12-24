@@ -5,6 +5,8 @@ import kotlinx.serialization.json.*
 import java.net.HttpURLConnection
 import java.net.URL
 
+const val BASE="http://10.0.2.2:8787/"
+
 class Rejected(msg:String):Exception(msg)
 class Reply(val text:String,val tag:String)
 
@@ -16,7 +18,7 @@ class Api(private val token:()->String) {
 
     /** Pass the tag of the last reply as seen to wait up to 25 seconds for a different one. */
     suspend fun send(path:String,body:String?=null,seen:String=""):Reply=withContext(Dispatchers.IO){
-        val c=URL("http://10.0.2.2:8787/$path").openConnection() as HttpURLConnection
+        val c=URL(BASE+path).openConnection() as HttpURLConnection
         // A blocked read ignores cancellation, so close the connection when the app leaves the screen.
         val leaving=launch(start=CoroutineStart.UNDISPATCHED){ try { awaitCancellation() } finally { c.disconnect() } }
         try {

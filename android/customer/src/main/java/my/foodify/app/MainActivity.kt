@@ -146,6 +146,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                     }
                 }
             }
+            if(s.items.isEmpty()) item { Notice(R.drawable.menu_empty,"No dishes yet","This restaurant is still setting up its menu.") }
             items(s.items,key={it.id}){ Box(Modifier.padding(horizontal=18.dp)){DishRow(m,s,it)} }
         }
         val ground=palette.surface
@@ -210,6 +211,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
         Text("#"+o.id.take(8)+" · "+o.created.take(10),fontSize=13.sp)
         Text(o.status,color=palette.ink,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         if(o.status=="Cancelled") Image(painterResource(R.drawable.order_cancelled),null,Modifier.fillMaxWidth().height(130.dp))
+        o.reason?.let { Text("The shop declined it: $it.") }
         Text(o.summary)
         Text((if(o.pickup) "Pickup" else "Delivery")+" · "+rm(o.total))
         if(o.active) Button({m.tracking=o.id},Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Track order")}

@@ -9,10 +9,10 @@ See it moving: open `design/index.html` through any local web server, for exampl
 | Area | Exists | Missing |
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, dish options, online payment, accounts, push, the remaining motion rows |
-| Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
+| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, adding and removing dishes with photos, prices, sold out | Ringing with the phone locked, dish options, editing a dish's name or photo, sales, opening hours |
 | Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
-| Motion | Shared springs in both cores, used on the customer home, shop and tracking screens and the rider screens | Everything in the motion table below |
+| Motion | Shared springs in both cores, used on the customer home, shop and tracking screens, the rider screens and the kitchen board | Everything in the motion table below |
 
 Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
 
@@ -100,11 +100,16 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 ### 3. Shop app
 
-- [ ] Sign in, open and pause, opening hours.
-- [ ] Incoming order that rings until answered, with accept, choose prep time, or decline with a reason.
-- [ ] Order board: new, cooking, ready. Phone and tablet layouts.
-- [ ] Pickup code handover and rider arrival notice.
-- [ ] Menu editing: photo, price, options, sold out.
+- [x] Sign in with a shop key, open and pause.
+- [ ] Opening hours.
+- [x] Incoming order that rings until answered while the app is open, with accept, choose prep time, or decline with a reason the customer sees.
+- [ ] Ring with the phone locked or the app closed. Needs push notifications and hosting. Until then the app must stay open on the counter.
+- [ ] Countdown on a new order, once there is a rule for what happens when a shop doesn't answer. The ticket shows how long it has waited.
+- [x] Order board: new, cooking, ready. Tabs on phones, three columns on tablets.
+- [x] Pickup code handover, customer pickup, and deliver it yourself when no rider takes it.
+- [ ] Rider arrival notice. Needs the shop's map position.
+- [x] Menu editing: add and remove dishes with a photo, price, sold out.
+- [ ] Menu editing: options, and changing the name, description or photo of a dish already on the menu.
 - [ ] Today's sales and past orders.
 - [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
 

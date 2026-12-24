@@ -1,6 +1,6 @@
 # Foodify
 
-Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. The customer and rider apps work today. The shop app opens to a welcome screen until its own screens are built, so staff manage restaurants through a responsive browser dashboard. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
+Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. Each app works today. The shop app handles orders, prices and sold-out dishes. Keys are still issued in a browser on the staff desk. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
 
 The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`.
 
@@ -32,6 +32,16 @@ SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular
 4. Visit [the staff desk](http://127.0.0.1:8787/) on this Mac. Paste the key from Terminal and select Stack & Co. Advance the order through Preparing, Ready, On the way and Completed. Pickup skips On the way. A buyer or restaurant can cancel while Received.
 5. Keep **Orders** open. Updates arrive as soon as the status changes. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
 
+## Shops
+
+An admin picks a restaurant on the staff desk and selects **Issue new seller key**. The shop pastes it into Foodify Shop. New orders ring every three seconds until someone accepts them with a prep time or declines with a reason. The customer sees the expected time or the reason. Accepted orders move through Cooking and Ready, as tabs on a phone or three columns on a tablet. When a rider takes an order, Ready shows the code to give them. If no rider does, the shop can deliver it itself.
+
+The app must stay open: it can't ring when closed or when the phone is locked. It keeps the screen on, and rings even when the phone is on silent. `design/ring.py` makes the sound.
+
+**Menu** in the shop app adds a dish with a photo, removes one, changes its price (up to RM 1,000) or marks it sold out. Orders already placed keep their old price. `POST /menu` takes `price` in sen, `sold`, or both, and changes only what you send. It also takes `add` (`id`, `name`, `detail`, `price` and a base64 JPEG `photo` of up to 500 KB) or `remove` (a dish id). The app shrinks photos to 800 pixels, which also drops their location. `GET /photo/<dish id>` is public, like the menu. Removing a dish deletes its photo and takes it out of customers' bags. Past orders keep its name.
+
+`POST /update` accepts two extra fields from a shop: `mins` (5 to 120) with `Preparing`, which adds a `due` time to the order, and `reason` with `Cancelled`.
+
 ## Riders
 
 An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. Directions open in the phone's own map app.
@@ -54,7 +64,7 @@ Once a rider accepts, only that rider can mark the order picked up or delivered.
 
 ## Live updates
 
-Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The rider app waits on `offers`, or on `orders` during a trip. The shop app can wait on `orders` the same way.
+Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The rider app waits on `offers`, or on `orders` during a trip. The shop app waits on `orders`.
 
 ## Mobile builds
 
@@ -67,7 +77,7 @@ Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the ser
 
 Search by dish, cuisine, restaurant or neighborhood. Filter free delivery or sort by time. Hearts, profile, bag, order history and a guest identifier persist locally. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 25. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
 
-The local staff desk supports price and stock changes, open or pause, issuing shop keys and managing orders. New restaurants and dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
+The local staff desk supports price and stock changes, open or pause, issuing shop keys and managing orders. Restaurants and their first dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
 
 ## Before a public pilot
 

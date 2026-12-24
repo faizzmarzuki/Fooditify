@@ -67,7 +67,16 @@ class Store(app:Application):AndroidViewModel(app) {
     fun replace(o:Order?=null){
         if(local.pending==null) bag=Bag(shop=o?.shop?:"",qty=o?.qty.orEmpty(),pickup=bag.pickup,
             name=bag.name,phone=bag.phone,address=bag.address)
+        prune()
         go(2)
+    }
+    /** Takes out dishes the shop no longer sells, which the bag could not show or remove. */
+    private fun prune(){
+        if(local.pending!=null) return
+        val left=bag.qty.filterKeys { id-> shop?.items.orEmpty().any { it.id==id } }
+        if(left.size==bag.qty.size) return
+        bag=bag.copy(qty=left)
+        error="A dish is no longer on the menu, so it isn’t in your bag."
     }
     /** Keeps orders live while the app is on screen. */
     suspend fun watch(){
@@ -82,6 +91,7 @@ class Store(app:Application):AndroidViewModel(app) {
             val menu=api.request<List<Shop>>("menu")
             if(start!=revision) return
             shops=menu
+            prune()
             prefs.edit().putString("menu",json.encodeToString(menu)).apply()
             offline=false
             val reply=api.send("orders",seen=known)

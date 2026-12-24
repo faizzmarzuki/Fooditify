@@ -57,3 +57,25 @@ struct Ride: View {
         .background(Color(hex:0xFFF6E0)).clipShape(RoundedRectangle(cornerRadius:22)).accessibilityHidden(true)
     }
 }
+
+/// Steam rising from the wok in shop-kitchen, which is drawn on an 800 by 600 page.
+struct Steam: View {
+    var body: some View {
+        Loop { t in
+            Canvas { page, size in
+                let unit = min(size.width/800,size.height/600)
+                page.translateBy(x:(size.width-800*unit)/2,y:(size.height-600*unit)/2)
+                page.scaleBy(x:unit,y:unit)
+                for k in 0..<4 {
+                    let life = (t/2.4+Double(k)/4).truncatingRemainder(dividingBy:1)
+                    let x = 214+Double(k)*20+sin(life*6+Double(k))*7, y = 300-life*130
+                    var wisp = Path()
+                    wisp.move(to:.init(x:x,y:y))
+                    wisp.addCurve(to:.init(x:x,y:y-46),control1:.init(x:x-14,y:y-16),control2:.init(x:x+14,y:y-28))
+                    page.opacity = sin(life * .pi)*0.8
+                    page.stroke(wisp,with:.color(.white),style:.init(lineWidth:7,lineCap:.round))
+                }
+            }
+        }.accessibilityHidden(true)
+    }
+}

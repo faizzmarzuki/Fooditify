@@ -90,43 +90,6 @@ private data class Screen(val name:String,val trip:Trip?=null)
     }
 }
 
-/** Scrolls its content above controls that stay within reach of a thumb. */
-@Composable private fun Page(controls:@Composable ColumnScope.()->Unit={},content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxSize()){
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(18.dp),
-            verticalArrangement=Arrangement.spacedBy(16.dp),content=content)
-        Column(Modifier.padding(18.dp,0.dp,18.dp,14.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=controls)
-    }
-}
-@Composable private fun Title(title:String,detail:String){
-    Column(Modifier.semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Polite}){
-        Heading(title)
-        Text(detail,color=palette.muted,fontSize=17.sp)
-    }
-}
-/** The last failure, next to the control that caused it. It shakes once. */
-@Composable private fun Problem(m:Store){
-    val msg=m.error?:return
-    val x=remember { Animatable(0f) }
-    LaunchedEffect(m.fails){
-        x.snapTo(0f)
-        x.animateTo(0f,keyframes { durationMillis=380;-10f at 60;10f at 140;-7f at 220;5f at 300 })
-    }
-    Text(msg,Modifier.padding(top=10.dp).graphicsLayer { translationX=x.value.dp.toPx() }.semantics { liveRegion=LiveRegionMode.Assertive },
-        color=palette.sambal,fontWeight=FontWeight.Bold)
-}
-@Composable private fun Big(label:String,enabled:Boolean=true,tap:()->Unit){
-    Button(tap,Modifier.fillMaxWidth().heightIn(min=60.dp),enabled){Text(label,fontSize=18.sp,fontWeight=FontWeight.Bold)}
-}
-@Composable private fun Quiet(label:String,modifier:Modifier=Modifier,tap:()->Unit){
-    OutlinedButton(tap,modifier.heightIn(min=52.dp)){Text(label,color=palette.ink,fontSize=16.sp)}
-}
-@Composable private fun Entry(label:String,value:String,style:TextStyle,keys:KeyboardOptions,change:(String)->Unit){
-    OutlinedTextField(value,change,Modifier.fillMaxWidth(),label={Text(label)},textStyle=style,keyboardOptions=keys,singleLine=true,
-        shape=RoundedCornerShape(14.dp),colors=OutlinedTextFieldDefaults.colors(
-            focusedLabelColor=palette.ink,focusedBorderColor=palette.ink,cursorColor=palette.ink))
-}
-
 /** Follows the finger and acts only when dragged to the end. Springs back if released early or refused. */
 @Composable private fun Slide(label:String,busy:Boolean,act:()->Unit){
     val at=remember { Animatable(0f) }
@@ -166,7 +129,7 @@ private data class Screen(val name:String,val trip:Trip?=null)
 @Composable private fun SignIn(m:Store){
     var key by rememberSaveable { mutableStateOf("") }
     Page({
-        Problem(m)
+        Problem(m.error,m.fails)
         Big(if(m.busy) "Checking…" else "Sign in",key.isNotBlank() && !m.busy){ m.signIn(key) }
     }){
         Wordmark(Modifier.size(150.dp,58.dp))
@@ -183,7 +146,7 @@ private data class Screen(val name:String,val trip:Trip?=null)
     val touch=LocalHapticFeedback.current
     LaunchedEffect(offer?.id){ if(offer!=null) touch.performHapticFeedback(HapticFeedbackType.LongPress) }
     Page({
-        Problem(m)
+        Problem(m.error,m.fails)
         AnimatedContent(offer,contentKey={it?.id},label="offer",transitionSpec={
             (slideInVertically(Motion.settle()){it}+fadeIn(Motion.settle())) togetherWith (slideOutVertically(Motion.settle()){it}+fadeOut(Motion.snap()))
         }){ o->
@@ -279,7 +242,7 @@ private fun Context.go(m:Store,action:String,to:String){
     var code by rememberSaveable(t.id){ mutableStateOf("") }
     var ask by remember { mutableStateOf(false) }
     Page({
-        Problem(m)
+        Problem(m.error,m.fails)
         if(ready) Big(if(m.busy) "Checking…" else "Collect order",code.length==4 && !m.busy){ m.collect(t,code) }
     }){
         Title(if(ready) "Collect from ${shop.name}" else "Head to ${shop.name}",
@@ -305,7 +268,7 @@ private fun Context.go(m:Store,action:String,to:String){
 @Composable private fun Deliver(m:Store,t:Trip){
     val context=LocalContext.current
     Page({
-        Problem(m)
+        Problem(m.error,m.fails)
         Slide("Slide when delivered",m.busy){ m.deliver(t) }
     }){
         Title("Deliver to ${t.name}",t.address)
