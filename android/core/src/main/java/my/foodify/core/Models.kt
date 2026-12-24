@@ -30,7 +30,17 @@ import kotlinx.serialization.Serializable
     /** Checked by an admin. Customers only get it while it is valid. */
     val halal:Certificate?=null,
     /** Sent by the shop and not approved. Only the shop gets it. */
-    val claim:Certificate?=null)
+    val claim:Certificate?=null,
+    /** Monday to Sunday: when each day opens and closes, or null on a day off. Without hours it is open unless paused. */
+    val hours:List<List<String>?>?=null,
+    /** When it next opens. Only sent while its hours say it is closed. */
+    val shut:String?=null){
+    /** Why nobody can order now. */
+    val away get()=if(closed) "Paused" else shut?.let { "Closed  ·  $it" }
+}
+val days=listOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
+fun clock(t:String)=java.time.LocalTime.parse(t).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a",java.util.Locale.ENGLISH))!!
+fun span(day:List<String>?)=if(day==null) "Closed" else if(day[0]==day[1]) "Open 24 hours" else clock(day[0])+" – "+clock(day[1])
 @Serializable data class Certificate(val number:String,val until:String,val refused:Boolean=false){
     val day get()=java.time.LocalDate.parse(until).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
 }

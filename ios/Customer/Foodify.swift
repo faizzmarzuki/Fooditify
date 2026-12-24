@@ -109,9 +109,10 @@ struct Content: View {
                     }
                     // The total and the button stay in sight for the whole page.
                     if m.page == 2 && m.selected == nil && order == nil && count > 0 && m.local.pending == nil, let s = m.shop {
+                        let off = m.busy || s.away != nil || m.lines.contains { $0.dish.sold == true }
                         Button { Task { await m.send() } } label: {
                             HStack { Text("Place order"); Spacer(); Text(rm(m.total)).monospacedDigit() }.contentTransition(.numericText()).action()
-                        }.buttonStyle(Press()).disabled(m.busy || s.closed == true || m.lines.contains { $0.dish.sold == true })
+                        }.buttonStyle(Press()).disabled(off).opacity(off ? 0.5 : 1)
                     }
                     HStack(spacing:3) {
                         ForEach(tabs.indices,id:\.self) { n in
@@ -189,13 +190,15 @@ struct Content: View {
         }
         if fast && m.page == 0 { a.sort { $0.mins < $1.mins } }
         if top && m.page == 0 { a.sort { $0.rating > $1.rating } }
+        // Closed ones last.
+        if m.page == 0 { a = a.filter { $0.away == nil } + a.filter { $0.away != nil } }
         return a
     }
     /// The latest finished order from each open shop.
     var again: [(Shop,Order)] {
         var seen = Set<String>()
         return m.local.orders.filter { $0.status == "Completed" && seen.insert($0.shop).inserted }
-            .compactMap { o in m.shops.first { $0.id == o.shop && $0.closed != true }.map { ($0,o) } }
+            .compactMap { o in m.shops.first { $0.id == o.shop && $0.away == nil }.map { ($0,o) } }
     }
     func section(_ s:String) -> some View { Text(s).font(.title2.bold()).accessibilityAddTraits(.isHeader) }
     func delivery(_ fee:Int) -> String { fee == 0 ? "Free delivery" : rm(fee)+" delivery" }
@@ -300,7 +303,7 @@ struct Content: View {
                 Text("★ " + s.rating).bold()
             }
             // The fee is on every card, so it is never a surprise at checkout.
-            if s.closed == true { Text("Paused") } else {
+            if let away = s.away { Text(away) } else {
                 let fee = Text(delivery(s.fee)).bold().foregroundStyle(s.fee == 0 ? Color.pandan : Color.ink)
                 Text("\(fee)  ·  \(wait(s))")
             }
@@ -312,6 +315,7 @@ struct Content: View {
         details(s)
         if let c = s.halal { Text("Certificate \(c.number) · valid until \(c.day)").font(.subheadline).foregroundStyle(Color.muted) }
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
+        else if let shut = s.shut { Notice(art:"shop-closed",title:"Closed now",detail:shut+". You can still look at the menu.") }
         Text("Menu").font(.title2.bold())
         let some = s.items.filter { $0.veg == true }
         let dishes = veg && !some.isEmpty ? some : s.items
@@ -323,10 +327,18 @@ struct Content: View {
                 dish(i,s)
             }
         }
+        if let hours = s.hours {
+            section("Opening hours")
+            VStack(spacing:8) {
+                ForEach(Array(zip(days,hours)),id:\.0) { name,day in
+                    HStack { Text(name); Spacer(); Text(span(day)).foregroundStyle(day == nil ? Color.muted : Color.ink) }.accessibilityElement(children:.combine)
+                }
+            }
+        }
     }
     /// A dish on the menu, or one line of the bag.
     func dish(_ i:Dish,_ s:Shop,_ line:Line? = nil) -> some View {
-        let out = i.sold == true || s.closed == true
+        let out = i.sold == true || s.away != nil
         // On the menu one dish can be several lines, which only the bag can tell apart.
         let mine = line.map { [$0] } ?? (m.bag.shop == s.id ? m.lines.filter { $0.dish.id == i.id } : [])
         let pick = line?.pick ?? Pick(dish:i.id)
@@ -379,7 +391,8 @@ struct Content: View {
             Picker("Method",selection:$m.local.bag.pickup) {
                 Text("Delivery").tag(false); Text("Pickup").tag(true)
             }.pickerStyle(.segmented)
-            Text(m.bag.pickup ? "Collect at "+s.area : "Arrives in about "+wait(s)).font(.headline)
+            if let away = s.away { Text(away).bold().foregroundStyle(Color.sambal) }
+            else { Text(m.bag.pickup ? "Collect at "+s.area : "Arrives in about "+wait(s)).font(.headline) }
             VStack(spacing:0) {
                 ForEach(m.lines) { l in
                     if l.id != m.lines.first?.id { Divider() }

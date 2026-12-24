@@ -67,6 +67,8 @@ class Store(app:Application):AndroidViewModel(app) {
     /** Kept here so an order can be answered halfway through writing a dish. */
     var draft by mutableStateOf<Draft?>(null)
     var options by mutableStateOf<Options?>(null)
+    /** Opening hours while they are being changed. */
+    var hours by mutableStateOf<List<List<String>?>?>(null)
     private var revision=0
     private var seen=""
 
@@ -87,7 +89,7 @@ class Store(app:Application):AndroidViewModel(app) {
     fun signOut(why:String?=null){
         revision++
         prefs.edit().remove("key").remove("shop").apply()
-        key="";draft=null;options=null;tickets=emptyList();loaded=false;seen="";offline=false
+        key="";draft=null;options=null;hours=null;tickets=emptyList();loaded=false;seen="";offline=false
         error=why
     }
     fun open(on:Boolean)=act { shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);put("closed",!on) }.toString()) }
@@ -98,6 +100,8 @@ class Store(app:Application):AndroidViewModel(app) {
     fun halal(c:Certificate?)=change("halal"){
         if(c==null) put("halal",JsonNull) else putJsonObject("halal"){ put("number",c.number);put("until",c.until) }
     }
+    /** Without hours the shop is open whenever it isn't paused. */
+    fun hours(h:List<List<String>?>?)=change("hours"){ put("hours",api.json.encodeToJsonElement(h)) }
     fun options(o:Options)=change(o.dish){
         put("item",o.dish)
         put("sizes",api.json.encodeToJsonElement(o.sizes));put("extras",api.json.encodeToJsonElement(o.extras))
@@ -120,6 +124,7 @@ class Store(app:Application):AndroidViewModel(app) {
         saved=done
         if(draft?.id==done) draft=null
         if(options?.dish==done) options=null
+        if(done=="hours") hours=null
     }
     fun choose(photo:Uri){
         viewModelScope.launch {

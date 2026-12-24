@@ -20,7 +20,7 @@ struct DishSheet: View {
     var body: some View {
         let offered = i.extras ?? []
         let pick = Pick(dish:i.id,size:size,extras:offered.map(\.name).filter(extras.contains),note:note.trimmingCharacters(in:.whitespacesAndNewlines))
-        let unit = i.unit(pick), out = i.sold == true || s.closed == true
+        let unit = i.unit(pick), out = i.sold == true || s.away != nil
         ScrollView {
             VStack(alignment:.leading,spacing:8) {
                 Photo(id:i.art).frame(height:200).clipShape(RoundedRectangle(cornerRadius:20)).padding(.top,20)

@@ -151,7 +151,7 @@ private val names=listOf("New","Cooking","Ready")
     FlowRow(Modifier.fillMaxWidth().padding(18.dp,8.dp),horizontalArrangement=Arrangement.SpaceBetween,itemVerticalAlignment=Alignment.CenterVertically){
         Column {
             Text(shop.name,Modifier.semantics { heading() },fontSize=24.sp,fontWeight=FontWeight.ExtraBold)
-            Text(if(shop.closed) "○ Paused" else "● Open",color=if(shop.closed) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
+            Text(if(shop.closed) "○ Paused" else if(shop.shut!=null) "○ Closed" else "● Open",color=if(shop.away!=null) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
         }
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Quiet(if(!menu) "Menu" else if(m.fresh.isEmpty()) "Orders" else "Orders · ${m.fresh.size}",tap=flip)
@@ -181,18 +181,20 @@ private val names=listOf("New","Cooking","Ready")
     m.options?.let { o-> dishes.find { it.id==o.dish }?.let { d->
         return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Choices(m,d,o) } }
     } }
+    m.hours?.let { return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Week(m,it) } } }
     val list=rememberLazyGridState()
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
         // Bring a new dish into view.
-        val at=dishes.indexOfFirst { it.id==m.saved }+2 // After the button and the certificate.
+        val at=dishes.indexOfFirst { it.id==m.saved }+3 // After the button, the hours and the certificate.
         withFrameNanos {}
-        if(at>1 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
+        if(at>2 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
         delay(2500);m.saved=null
     }
     LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item("add",{GridItemSpan(maxLineSpan)}){ Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) } }
+        item("hours",{GridItemSpan(maxLineSpan)}){ Hours(m) }
         item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
         if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
         items(dishes,{it.id}){ Box(Modifier.animateItem()){ Item(m,it) } }
@@ -200,6 +202,57 @@ private val names=listOf("New","Cooking","Ready")
 }
 @Composable private fun Saved(on:Boolean)=AnimatedVisibility(on,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
     Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
+}
+@Composable private fun Hours(m:Store){
+    val hours=m.shop?.hours
+    Panel {
+        Text("Opening hours",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
+        if(hours==null) Text("Not set. Customers can order whenever your shop isn’t paused.",color=palette.muted)
+        else Daily(hours)
+        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Quiet(if(hours==null) "Set hours" else "Change hours"){ m.hours=hours?:List(7){ listOf("10:00","22:00") } }
+            if(hours!=null) TextButton({m.hours(null)},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Clear hours",color=palette.sambal,fontSize=16.sp)}
+            Saved(m.saved=="hours")
+        }
+    }
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun Week(m:Store,hours:List<List<String>?>){
+    // The day, and 0 for when it opens or 1 for when it closes.
+    var pick by remember { mutableStateOf<Pair<Int,Int>?>(null) }
+    fun set(n:Int,d:List<String>?){ m.hours=hours.toMutableList().also { it[n]=d } }
+    BackHandler { m.hours=null }
+    Page({
+        Big(if(m.busy) "Saving…" else "Save",!m.busy && hours.any { it!=null }){ m.hours(hours) }
+        Quiet("Cancel",Modifier.fillMaxWidth()){ m.hours=null }
+    }){
+        Title("Opening hours","Customers can only order in these hours. Pause still closes your shop at any time.")
+        hours.forEachIndexed { n,d-> Panel {
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(d!=null,role=Role.Switch){ set(n,if(it) listOf("10:00","22:00") else null) },
+                verticalAlignment=Alignment.CenterVertically){
+                Text(days[n],Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold)
+                Switch(d!=null,null)
+            }
+            if(d==null) Text("Closed",color=palette.muted) else {
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Quiet("Opens "+clock(d[0])){ pick=n to 0 }
+                    Quiet("Closes "+clock(d[1])){ pick=n to 1 }
+                }
+                if(d[1]<=d[0]) Text(if(d[0]==d[1]) "Open 24 hours" else "Closes the next day",color=palette.muted)
+                if(n==0) TextButton({m.hours=List(7){ d }},Modifier.heightIn(min=48.dp)){Text("Copy Monday to every day",color=palette.ink,fontSize=16.sp)}
+            }
+        } }
+    }
+    pick?.let { (n,k)->
+        val d=hours[n]?:return@let
+        val state=rememberTimePickerState(d[k].take(2).toInt(),d[k].takeLast(2).toInt(),false)
+        AlertDialog({pick=null},title={Text(days[n]+if(k==0) " opens at" else " closes at")},text={
+            Column(Modifier.verticalScroll(rememberScrollState())){ TimePicker(state,colors=TimePickerDefaults.colors(clockDialColor=palette.surface)) }
+        },confirmButton={Button({
+            val t="%02d:%02d".format(java.util.Locale.ROOT,state.hour,state.minute)
+            set(n,if(k==0) listOf(t,d[1]) else listOf(d[0],t));pick=null
+        }){Text("Choose",fontWeight=FontWeight.Bold)}},dismissButton={TextButton({pick=null}){Text("Cancel",color=palette.ink)}})
+    }
 }
 /** The shop's halal certificate, and where checking it has got to. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -385,15 +438,16 @@ private val names=listOf("New","Cooking","Ready")
     }
 }
 @Composable private fun Empty(m:Store,stage:Int){
-    val closed=m.shop?.closed==true
+    val closed=m.shop?.away!=null
+    val shut=m.shop?.let { if(it.closed) null else it.shut }
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
         when {
             stage==1 -> Notice(R.drawable.shop_kitchen,"Nothing cooking","Orders you accept appear here.")
             stage==2 -> Notice(R.drawable.rider_pickup,"Nothing to hand over","Packed orders wait here to be collected.")
             else -> {
                 Box(Modifier.fillMaxWidth().height(230.dp)){ Drift(if(closed) R.drawable.shop_closed else R.drawable.shop_open) }
-                Text(if(closed) "Orders are paused" else "Open and waiting",fontSize=20.sp,fontWeight=FontWeight.Bold)
-                Text(if(closed) "Customers can’t order until you open." else "New orders ring here. Keep Foodify open on this screen.",
+                Text(if(shut!=null) "Closed now" else if(closed) "Orders are paused" else "Open and waiting",fontSize=20.sp,fontWeight=FontWeight.Bold)
+                Text(if(shut!=null) "$shut. Change your hours in Menu." else if(closed) "Customers can’t order until you open." else "New orders ring here. Keep Foodify open on this screen.",
                     color=palette.muted,textAlign=TextAlign.Center)
                 TextButton({m.signOut()},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Sign out",color=palette.muted)}
             }

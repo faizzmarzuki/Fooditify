@@ -79,7 +79,7 @@ class MainActivity:ComponentActivity(){
             Text("★ "+s.rating,fontWeight=FontWeight.Bold)
         }
         // The fee is on every card, so it is never a surprise at checkout.
-        Text(if(s.closed) AnnotatedString("Paused") else buildAnnotatedString {
+        Text(s.away?.let { AnnotatedString(it) }?: buildAnnotatedString {
             withStyle(SpanStyle(if(s.fee==0) palette.pandan else palette.ink,fontWeight=FontWeight.Bold)){ append(delivery(s.fee)) }
             append("  ·  ${s.wait}")
         })
@@ -92,7 +92,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
 @Composable private fun Veg()=Text("Vegetarian",fontSize=14.sp,color=palette.pandan,fontWeight=FontWeight.Bold)
 /** A dish on the menu, or one line of the bag. */
 @Composable private fun DishRow(m:Store,s:Shop,i:Dish,line:Line?=null){
-    val out=s.closed || i.sold
+    val out=s.away!=null || i.sold
     Row(Modifier.fillMaxWidth().clickable(onClickLabel=if(line==null) "Choose" else "Change"){ m.choosing=Choosing(s.id,i.id,line?.key) }
         .padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -143,7 +143,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
     // The menu can change while the sheet is open.
     val pick=Pick(i.id,size,i.extras.map { it.name }.filter { it in extras },note.trim())
     val unit=i.unit(pick)
-    val out=s.closed || i.sold
+    val out=s.away!=null || i.sold
     val sheet=rememberBottomSheetState(SheetValue.Hidden,setOf(SheetValue.Hidden,SheetValue.Expanded))
     val scope=rememberCoroutineScope()
     ModalBottomSheet({m.choosing=null},sheetState=sheet,containerColor=palette.surface,contentColor=palette.ink){
@@ -243,6 +243,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                         Details(s)
                         s.halal?.let { Text("Certificate ${it.number} · valid until ${it.day}",fontSize=14.sp,color=palette.muted) }
                         if(s.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
+                        else s.shut?.let { Notice(R.drawable.shop_closed,"Closed now","$it. You can still look at the menu.") }
                         Heading("Menu")
                         if(some && !s.items.all { it.veg }) FilterChip(veg,{only(!veg)},{Text("Vegetarian only")},shape=CircleShape)
                     }
@@ -253,6 +254,10 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 if(n>0) HorizontalDivider()
                 DishRow(m,s,i)
             } }
+            s.hours?.let { h-> item { Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Section("Opening hours")
+                Daily(h)
+            } } }
         }
         val ground=palette.surface
         Row(above.fillMaxWidth().drawBehind { drawRect(ground,alpha=folded) }.padding(horizontal=14.dp,vertical=6.dp),
@@ -289,6 +294,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                     SegmentedButton(m.bag.pickup==(n==1),{m.bag=m.bag.copy(pickup=n==1)},SegmentedButtonDefaults.itemShape(n,2)){Text(t)}
                 }
             }
+            s.away?.let { Text(it,color=palette.sambal,fontWeight=FontWeight.Bold) }?:
             Text(if(m.bag.pickup) "Collect at "+s.area else "Arrives in about "+s.wait,fontWeight=FontWeight.Bold)
             Column {
                 m.lines.forEachIndexed { n,l-> if(n>0) HorizontalDivider(); DishRow(m,s,l.dish,l) }
@@ -398,7 +404,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
             // The total and the button stay in sight for the whole page.
             m.shop?.let { s-> if(m.page==2 && selected==null && m.count>0 && m.local.pending==null)
                 Button({m.send()},Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=8.dp).heightIn(min=56.dp),
-                    enabled=!m.busy && !s.closed && m.lines.none { it.dish.sold }){
+                    enabled=!m.busy && s.away==null && m.lines.none { it.dish.sold }){
                     Text("Place order",Modifier.weight(1f),fontWeight=FontWeight.Bold)
                     Rolling(rm(m.total),weight=FontWeight.Bold)
                 }
@@ -507,7 +513,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                 // Browsing only: a search or filter goes straight to its results.
                                 if(query.isEmpty() && category=="All" && !free && !halal && !veg && !fast && !top){
                                     val again=m.local.orders.filter { it.status=="Completed" }.distinctBy { it.shop }
-                                        .mapNotNull { o-> m.shops.find { it.id==o.shop && !it.closed }?.let { it to o } }
+                                        .mapNotNull { o-> m.shops.find { it.id==o.shop && it.away==null }?.let { it to o } }
                                     if(again.isNotEmpty()) item {
                                         Section("Order again")
                                         LazyRow(Modifier.padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)){
@@ -532,6 +538,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                     (!free || s.fee==0) && (!halal || s.halal!=null) && (!veg || s.items.any { it.veg && !it.sold }) && (category=="All" || category==s.category) &&
                                     (listOf(s.name,s.area,s.category)+s.items.map { it.name }).any { it.contains(query,true) }
                             }.sortedBy { if(place.page!=0) 0.0 else if(fast) it.mins.toDouble() else if(top) -it.rating.toDouble() else 0.0 }
+                                .sortedBy { place.page==0 && it.away!=null } // Closed ones last.
                             if(m.shops.isEmpty()) item {
                                 Notice(R.drawable.something_wrong,"Something went wrong","We couldn’t load any restaurants.")
                                 Button({scope.launch { m.refresh() }},Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp)){Text("Try again")}

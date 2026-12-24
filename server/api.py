@@ -88,9 +88,42 @@ def add(db, shop, dish):
     db.execute('INSERT INTO photos VALUES(?,?)', (did, photo))
 
 
+def now():
+    """The time in Malaysia, where shops open and certificates run out."""
+    return datetime.now(timezone(timedelta(hours=8)))
+
+
 def today():
-    """The date in Malaysia, where certificates run out."""
-    return datetime.now(timezone(timedelta(hours=8))).date()
+    return now().date()
+
+
+def week(hours):
+    """Monday to Sunday. Each day is null when closed, or when it opens and closes. The same time twice is all day."""
+    require(isinstance(hours, list) and len(hours) == 7 and all(d is None or (
+        isinstance(d, list) and len(d) == 2 and all(
+            isinstance(t, str) and re.fullmatch(r'([01][0-9]|2[0-3]):[0-5][0-9]', t) for t in d)) for d in hours),
+        'Check your opening hours')
+    require(any(hours), 'Open on at least one day, or pause your shop')
+    return hours
+
+
+def shut(shop):
+    """When a shop next opens, or nothing if its hours say it is open."""
+    if not shop.get('hours'):
+        return ''
+    clock = now().replace(tzinfo=None)
+    for n in range(-1, 8):  # Yesterday can run past midnight.
+        day = clock.date() + timedelta(days=n)
+        slot = shop['hours'][day.weekday()]
+        if not slot:
+            continue
+        start, end = (datetime.fromisoformat(f'{day}T{t}') for t in slot)
+        if end <= start:
+            end += timedelta(days=1)
+        if start <= clock < end:
+            return ''
+        if start > clock:
+            return f"Opens {['', 'tomorrow '][n] if n < 2 else f'{start:%A} '}at {start.hour % 12 or 12}:{start:%M %p}"
 
 
 def certificate(claim):
@@ -104,9 +137,14 @@ def certificate(claim):
     return dict(number=number, until=claim['until'])
 
 
-def shown(shop):
-    """A shop as customers see it. Only a checked certificate that is still valid may be called halal."""
-    seen = {k: v for k, v in shop.items() if k != 'claim'}
+def shown(shop, staff=False):
+    """A shop as customers or its staff see it. Customers only see a halal certificate that is checked and still valid."""
+    seen = dict(shop)
+    if shut(shop):
+        seen['shut'] = shut(shop)
+    if staff:
+        return seen
+    seen.pop('claim', None)
     if seen.get('halal') and seen['halal']['until'] < today().isoformat():
         del seen['halal']
     return seen
@@ -151,6 +189,7 @@ def checkout(body, shop):
             and picks.keys() <= qty.keys() and len(qty) <= 50, 'Check your choices')
     items = {i['id']: i for i in shop['items'] if not i.get('sold')}
     wanted = [(picks.get(k, {'dish': k}), n) for k, n in qty.items()]
+    require(not shut(shop), f"{shop['name']} is closed. {shut(shop)}.")
     require(not shop.get('closed') and all(p['dish'] in items for p, _ in wanted), 'Menu changed. Refresh your bag.')
     order = list(items)
     wanted.sort(key=lambda w: order.index(w[0]['dish']))
@@ -256,7 +295,7 @@ def waiting(order, rider):
 def handle(db, route, key, body):
     if route == 'GET /menu':
         seen = digest(key)
-        return [json.loads(data) if seen in (seller, digest(ADMIN)) else shown(json.loads(data))
+        return [shown(json.loads(data), seen in (seller, digest(ADMIN)))
                 for data, seller in db.execute('SELECT data,seller FROM shops ORDER BY rowid')]
     require(re.fullmatch('[a-zA-Z0-9_-]{32,128}', key), 'Access denied')
     owner = digest(key)
@@ -353,10 +392,12 @@ def handle(db, route, key, body):
                     del shop['claim']
                 else:
                     claim['refused'] = True
+            elif 'hours' in body:
+                shop['hours'] = body['hours'] and week(body['hours'])
             else:
                 shop['closed'] = bool(body['closed'])
             db.execute('UPDATE shops SET data=? WHERE id=?', (json.dumps(shop), sid))
-            return shop
+            return shown(shop, True)
         oid = body['id']
         require(not staff and re.fullmatch('[a-fA-F0-9-]{36}', oid), 'Invalid buyer or ID')
         req = digest(json.dumps(body, sort_keys=True))

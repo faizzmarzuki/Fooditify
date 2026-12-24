@@ -42,6 +42,12 @@ import androidx.compose.ui.unit.*
 @Composable fun Big(label:String,enabled:Boolean=true,tap:()->Unit){
     Button(tap,Modifier.fillMaxWidth().heightIn(min=60.dp),enabled){Text(label,fontSize=18.sp,fontWeight=FontWeight.Bold)}
 }
+/** Each day and its times, which drop to a second line when the text is large. */
+@Composable fun Daily(hours:List<List<String>?>)=hours.forEachIndexed { n,d->
+    FlowRow(Modifier.fillMaxWidth().semantics(mergeDescendants=true){},horizontalArrangement=Arrangement.SpaceBetween){
+        Text(days[n],Modifier.padding(end=12.dp));Text(span(d),color=if(d==null) palette.muted else palette.ink)
+    }
+}
 @Composable fun Quiet(label:String,modifier:Modifier=Modifier,tap:()->Unit){
     OutlinedButton(tap,modifier.heightIn(min=52.dp)){Text(label,color=palette.ink,fontSize=16.sp)}
 }

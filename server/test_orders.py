@@ -6,7 +6,7 @@ import unittest
 import uuid
 import sqlite3
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
@@ -392,6 +392,36 @@ class Orders(unittest.TestCase):
             self.assertIn('halal', shop(self.seller))
         send(halal=None)
         self.assertFalse(shop(self.seller).keys() & {'halal', 'claim'})
+
+    def test_hours(self):
+        def send(hours, user=self.seller):
+            return self.call('menu', dict(shop='burger', hours=hours), user)
+
+        def at(text):  # 21 December 2026 is a Monday.
+            with patch.object(api, 'now', lambda: datetime.fromisoformat(text + '+08:00')):
+                return self.call('menu')[0].get('shut', '')
+        day, night = ['09:00', '17:30'], ['18:00', '02:00']
+        for bad in ([], [None] * 7, [day] * 6, [['9:00', '17:00']] * 7, [['24:00', '01:00']] * 7, [day + day] * 7, 'always', {}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                send(bad) if bad != [] and bad != {} else api.week(bad)
+        with self.assertRaises(ValueError):
+            send([day] * 7, self.user)
+        send([day, None, day, day, night, None, ['00:00', '00:00']])
+        for when, says in (('2026-12-21T08:59', 'Opens at 9:00 AM'), ('2026-12-21T09:00', ''), ('2026-12-21T17:29', ''),
+                           ('2026-12-21T17:30', 'Opens Wednesday at 9:00 AM'), ('2026-12-22T12:00', 'Opens tomorrow at 9:00 AM'),
+                           ('2026-12-25T17:00', 'Opens at 6:00 PM'), ('2026-12-26T01:59', ''),  # Friday night runs into Saturday.
+                           ('2026-12-26T02:00', 'Opens tomorrow at 12:00 AM'), ('2026-12-27T23:59', ''),
+                           ('2026-12-28T00:00', 'Opens at 9:00 AM')):
+            self.assertEqual(at(when), says, when)
+        with patch.object(api, 'now', lambda: datetime.fromisoformat('2026-12-22T12:00+08:00')):
+            with self.assertRaisesRegex(ValueError, 'Stack & Co. is closed. Opens tomorrow'):
+                self.call('orders', self.order)
+            send([day] * 7)
+            self.assertEqual(self.call('orders', self.order)['status'], 'Received')
+            # Pausing still works, and what a customer is told about the time is never stored.
+            self.call('menu', dict(shop='burger', closed=True), self.seller)
+        self.assertNotIn('shut', send(None))
+        self.assertTrue(self.call('menu')[0]['closed'])
 
     def test_vegetarian(self):
         shop = self.call('menu', dict(shop='burger', item='fries', veg=False), self.seller)

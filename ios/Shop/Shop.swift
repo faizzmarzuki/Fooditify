@@ -147,7 +147,7 @@ private struct Header: View {
             let closed = shop.closed == true
             let name = VStack(alignment:.leading,spacing:2) {
                 Text(shop.name).font(.title2.weight(.heavy)).accessibilityAddTraits(.isHeader)
-                Text(closed ? "○ Paused" : "● Open").bold().foregroundStyle(closed ? Color.sambal : Color.pandan)
+                Text(closed ? "○ Paused" : shop.shut != nil ? "○ Closed" : "● Open").bold().foregroundStyle(shop.away != nil ? Color.sambal : Color.pandan)
             }
             let buttons = HStack(spacing:8) {
                 Quiet(label:!menu ? "Menu" : m.fresh.isEmpty ? "Orders" : "Orders · \(m.fresh.count)") { menu.toggle() }.fixedSize()
@@ -191,11 +191,13 @@ private struct Menu: View {
         Group {
             if m.draft != nil { NewDish(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else if let o = m.options, let d = dishes.first(where:{ $0.id == o.dish }) { Choices(m:m,d:d).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
+            else if m.hours != nil { Week(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else {
                 ScrollViewReader { page in
                     ScrollView {
                         VStack(spacing:12) {
                             Quiet(label:"Add a dish") { m.draft = Draft() }
+                            Hours(m:m)
                             Halal(m:m)
                             if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
                             LazyVGrid(columns:[GridItem(.adaptive(minimum:300),spacing:12)],spacing:12) {
@@ -208,13 +210,74 @@ private struct Menu: View {
                 }.transition(.opacity)
             }
         }
-        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil)
+        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil || m.hours != nil)
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:dishes.map(\.id))
         .task(id:m.saved) {
             guard m.saved != nil, (try? await Task.sleep(for:.seconds(2.5))) != nil else { return }
             m.saved = nil
         }
         .sensoryFeedback(trigger:m.saved) { _,now in now == nil ? nil : .success }
+    }
+}
+private struct Hours: View {
+    @ObservedObject var m: Store
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        let hours = m.shop?.hours
+        VStack(alignment:.leading,spacing:8) {
+            Text("Opening hours").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if let hours {
+                ForEach(Array(zip(days,hours)),id:\.0) { name,day in
+                    HStack { Text(name); Spacer(); Text(span(day)).foregroundStyle(day == nil ? Color.muted : Color.ink) }.accessibilityElement(children:.combine)
+                }
+            } else { Text("Not set. Customers can order whenever your shop isn’t paused.").foregroundStyle(Color.muted) }
+            Quiet(label:hours == nil ? "Set hours" : "Change hours") { m.hours = hours ?? Array(repeating:["10:00","22:00"],count:7) }.padding(.top,4)
+            HStack(spacing:12) {
+                if hours != nil {
+                    Button { m.hours(nil) } label: { Text("Clear hours").foregroundStyle(Color.sambal).frame(minHeight:48).contentShape(Rectangle()) }.disabled(m.busy)
+                }
+                if m.saved == "hours" { Text("✓ Saved").bold().foregroundStyle(Color.pandan).transition(calm ? .opacity : .scale.combined(with:.opacity)) }
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .animation(calm ? .easeOut(duration:0.2) : Motion.pop,value:m.saved)
+    }
+}
+private struct Week: View {
+    @ObservedObject var m: Store
+    /// The time as a date, which is what the picker works with.
+    private func time(_ n: Int,_ k: Int) -> Binding<Date> {
+        .init(get:{
+            let t = m.hours?[n]?[k] ?? "00:00"
+            return Calendar.current.date(bySettingHour:Int(t.prefix(2)) ?? 0,minute:Int(t.suffix(2)) ?? 0,second:0,of:Date()) ?? Date()
+        },set:{
+            let c = Calendar.current.dateComponents([.hour,.minute],from:$0)
+            m.hours?[n]?[k] = String(format:"%02d:%02d",c.hour ?? 0,c.minute ?? 0)
+        })
+    }
+    var body: some View {
+        let hours = m.hours ?? []
+        Page {
+            Title(title:"Opening hours",detail:"Customers can only order in these hours. Pause still closes your shop at any time.")
+            ForEach(Array(hours.enumerated()),id:\.offset) { n,day in
+                VStack(alignment:.leading,spacing:10) {
+                    Toggle(isOn:.init(get:{ day != nil },set:{ m.hours?[n] = $0 ? ["10:00","22:00"] : nil })) {
+                        Text(days[n]).font(.title3.bold()).frame(maxWidth:.infinity,alignment:.leading)
+                    }.toggleStyle(.switch).tint(Color.pandan).frame(minHeight:48)
+                    if let day {
+                        DatePicker("Opens",selection:time(n,0),displayedComponents:.hourAndMinute)
+                        DatePicker("Closes",selection:time(n,1),displayedComponents:.hourAndMinute)
+                        if day[1] <= day[0] { Text(day[0] == day[1] ? "Open 24 hours" : "Closes the next day").foregroundStyle(Color.muted) }
+                        if n == 0 {
+                            Button { m.hours = Array(repeating:day,count:7) } label: { Text("Copy Monday to every day").bold().underline().frame(minHeight:48).contentShape(Rectangle()) }
+                        }
+                    } else { Text("Closed").foregroundStyle(Color.muted) }
+                }.panel()
+            }
+        } controls: {
+            Big(label:m.busy ? "Saving…" : "Save",enabled:!m.busy && hours.contains { $0 != nil }) { m.hours(hours) }
+            Quiet(label:"Cancel") { m.hours = nil }
+        }
     }
 }
 /// The shop's halal certificate, and where checking it has got to.
@@ -499,15 +562,15 @@ private struct Lane: View {
         }
     }
     @ViewBuilder private var empty: some View {
-        let closed = m.shop?.closed == true
+        let closed = m.shop?.away != nil, shut = m.shop?.closed == true ? nil : m.shop?.shut
         switch stage {
         case 1: Notice(art:"shop-kitchen",title:"Nothing cooking",detail:"Orders you accept appear here.")
         case 2: Notice(art:"rider-pickup",title:"Nothing to hand over",detail:"Packed orders wait here to be collected.")
         default:
             VStack(spacing:12) {
                 Drift { Art(name:closed ? "shop-closed" : "shop-open") }.frame(height:230)
-                Text(closed ? "Orders are paused" : "Open and waiting").font(.title3.bold())
-                Text(closed ? "Customers can’t order until you open." : "New orders ring here. Keep Foodify open on this screen.")
+                Text(shut != nil ? "Closed now" : closed ? "Orders are paused" : "Open and waiting").font(.title3.bold())
+                Text(shut.map { $0+". Change your hours in Menu." } ?? (closed ? "Customers can’t order until you open." : "New orders ring here. Keep Foodify open on this screen."))
                     .foregroundStyle(Color.muted)
                 Button("Sign out") { m.signOut() }.foregroundStyle(Color.muted).frame(minHeight:48).disabled(m.busy)
             }.multilineTextAlignment(.center).frame(maxWidth:.infinity)

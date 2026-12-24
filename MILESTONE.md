@@ -9,7 +9,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 | Area | Exists | Missing |
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, online payment, accounts, push, the remaining motion rows |
-| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked, sales, opening hours |
+| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, opening hours, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked, sales |
 | Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
 | Motion | Shared springs in both cores, used on the customer home, shop and tracking screens, the rider screens and the kitchen board | Everything in the motion table below |
@@ -106,7 +106,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 ### 3. Shop app
 
 - [x] Sign in with a shop key, open and pause.
-- [ ] Opening hours.
+- [x] Opening hours for each day, including past midnight. Customers see when a closed shop opens.
 - [x] Incoming order that rings until answered while the app is open, with accept, choose prep time, or decline with a reason the customer sees.
 - [ ] Ring with the phone locked or the app closed. Needs push notifications and hosting. Until then the app must stay open on the counter.
 - [ ] Countdown on a new order, once there is a rule for what happens when a shop doesn't answer. The ticket shows how long it has waited.

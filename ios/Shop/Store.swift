@@ -52,6 +52,8 @@ struct Draft {
     /// Kept here so an order can be answered halfway through writing a dish.
     @Published var draft: Draft?
     @Published var options: Options?
+    /// Opening hours while they are being changed.
+    @Published var hours: [[String]?]?
     private let seed: [Shop]
     private let box: UserDefaults
     private var revision = 0
@@ -91,7 +93,7 @@ struct Draft {
     }
     func signOut(_ why: String? = nil) {
         revision += 1
-        key = ""; draft = nil; options = nil; tickets = []; loaded = false; seen = ""; offline = false
+        key = ""; draft = nil; options = nil; hours = nil; tickets = []; loaded = false; seen = ""; offline = false
         box.removeObject(forKey:"shop")
         error = why
     }
@@ -103,6 +105,8 @@ struct Draft {
     func veg(_ d: Dish,_ on: Bool) { change(d.id,["item":d.id,"veg":on]) }
     /// Sends a certificate to be checked, or takes it away.
     func halal(_ c: Certificate?) { change("halal",["halal":c.map { ["number":$0.number,"until":$0.until] as Any } ?? NSNull()]) }
+    /// Without hours the shop is open whenever it isn't paused.
+    func hours(_ h: [[String]?]?) { change("hours",["hours":h.map { $0.map { $0 as Any? ?? NSNull() } as Any } ?? NSNull()]) }
     func options(_ o: Options) {
         let plain = { (rows: [Options.Row]) in rows.map { ["name":$0.choice.name,"price":$0.choice.price] as [String:Any] } }
         change(o.dish,["item":o.dish,"sizes":plain(o.sizes),"extras":plain(o.extras)])
@@ -124,6 +128,7 @@ struct Draft {
             saved = done
             if draft?.id == done { draft = nil }
             if options?.dish == done { options = nil }
+            if done == "hours" { hours = nil }
         }
     }
     func choose(_ photo: Data?) async {

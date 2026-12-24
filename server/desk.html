@@ -80,6 +80,7 @@ async function refresh(){
  for(const o of picker.options){const c=all.find(s=>s.id===o.value);o.textContent=c.name+(role.admin&&c.claim&&!c.claim.refused?' • halal certificate to check':'')}
  box.replaceChildren();el(box,'h2','Menu · '+s.area)
  act(box,s.closed?'Open restaurant':'Pause orders',()=>api('menu',{shop:s.id,closed:!s.closed}))
+ if(s.hours)el(box,'p',s.shut?'Closed by its hours. '+s.shut+'.':'Open by its hours.')
  const cert=el(box,'article'),say=c=>c.number+', valid until '+c.until;el(cert,'h3','Halal certificate')
  el(cert,'p',s.halal?'Approved: '+say(s.halal):'None approved. Customers don’t see this restaurant as halal.')
  if(s.claim){

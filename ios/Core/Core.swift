@@ -46,6 +46,21 @@ struct Shop: Codable, Identifiable {
     var halal: Certificate? = nil
     /// Sent by the shop and not approved. Only the shop gets it.
     var claim: Certificate? = nil
+    /// Monday to Sunday: when each day opens and closes, or null on a day off. Without hours it is open unless paused.
+    var hours: [[String]?]? = nil
+    /// When it next opens. Only sent while its hours say it is closed.
+    var shut: String? = nil
+    /// Why nobody can order now.
+    var away: String? { closed == true ? "Paused" : shut.map { "Closed  ·  "+$0 } }
+}
+let days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
+func clock(_ t: String) -> String {
+    let h = Int(t.prefix(2)) ?? 0
+    return "\((h+11)%12+1):\(t.suffix(2)) \(h < 12 ? "AM" : "PM")"
+}
+func span(_ day: [String]?) -> String {
+    guard let day else { return "Closed" }
+    return day[0] == day[1] ? "Open 24 hours" : clock(day[0])+" – "+clock(day[1])
 }
 struct Certificate: Codable, Equatable {
     let number, until: String
