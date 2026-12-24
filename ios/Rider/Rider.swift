@@ -218,7 +218,8 @@ private struct Work: View {
             if let t {
                 Tool(icon:"arrow.triangle.turn.up.right.diamond.fill",label:t.carrying ? "Directions to the customer" : "Directions to the shop",floats:true) {
                     let shop = m.shop(t.shop)
-                    open(directions(t.carrying ? t.address ?? "" : (shop?.name ?? t.shop)+", "+(shop?.area ?? "")))
+                    // The pin, not the address, is the door.
+                    open(directions(t.carrying ? t.to.map { "\($0[0]),\($0[1])" } ?? t.address ?? "" : (shop?.name ?? t.shop)+", "+(shop?.area ?? "")))
                 }
             }
         } controls: {

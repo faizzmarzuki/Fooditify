@@ -17,18 +17,13 @@ struct LiveMap: View {
     /// A still picture inside a card lets the page scroll under the finger.
     var still = false
     @State private var following = true
-    @Environment(\.openURL) private var open
     var body: some View {
         Streets(trip:.init(from:from,to:to,rider:rider,path:path ?? [],step:step,road:road == true,walks:walks,going:going),inset:inset,still:still,following:$following)
-            .accessibilityElement(children:.ignore).accessibilityLabel("Map of this delivery")
+            .accessibilityElement(children:.ignore).accessibilityLabel(from == nil && to != nil ? "Map of your door" : "Map of this delivery")
             .background(Color.fill)
             .overlay(alignment:.bottom) {
                 HStack(alignment:.bottom) {
-                    Button { open(URL(string:"https://www.openstreetmap.org/copyright")!) } label: {
-                        // Fixed size: a credit has to be there, not to be read with every order.
-                        Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap").font(.system(size:10)).multilineTextAlignment(.leading).foregroundStyle(Color.muted)
-                            .padding(.horizontal,4).background(Color.surface.opacity(0.7),in:RoundedRectangle(cornerRadius:4))
-                    }.buttonStyle(.plain).accessibilityHint("Map credits")
+                    Credits()
                     Spacer()
                     if !following {
                         Tool(icon:"scope",label:"Show the delivery",floats:true) { following = true }
@@ -39,6 +34,100 @@ struct LiveMap: View {
             // Somewhere new to go is worth moving the map for.
             .onChange(of:[from,to]) { following = true }.onChange(of:going) { following = true }
     }
+}
+
+private struct Credits: View {
+    @Environment(\.openURL) private var open
+    var body: some View {
+        Button { open(URL(string:"https://www.openstreetmap.org/copyright")!) } label: {
+            // Fixed size: a credit has to be there, not to be read with every order.
+            Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap").font(.system(size:10)).multilineTextAlignment(.leading).foregroundStyle(Color.muted)
+                .padding(.horizontal,4).background(Color.surface.opacity(0.7),in:RoundedRectangle(cornerRadius:4))
+        }.buttonStyle(.plain).accessibilityHint("Map credits")
+    }
+}
+
+/// A map that moves under a pin in its middle, for pointing at a place exactly. It shows `at` until someone moves it.
+/// Then it says where the pin is each time it rests, or nil while it is too far out to point at one door.
+struct PinMap: View {
+    let at: [Double]?
+    let placed: ([Double]?) -> Void
+    @State private var moving = false
+    @State private var hand = Hand()
+    var body: some View {
+        Ground(at:at,hand:hand,moving:$moving,placed:placed)
+            .accessibilityElement(children:.ignore).accessibilityLabel("Map with your pin in the middle")
+            // For those who can't drag the map.
+            .accessibilityAction(named:"Zoom in") { hand.closer() }
+            .accessibilityAction(named:"Move the pin up") { hand.nudge(0,-1) }.accessibilityAction(named:"Move the pin down") { hand.nudge(0,1) }
+            .accessibilityAction(named:"Move the pin left") { hand.nudge(-1,0) }.accessibilityAction(named:"Move the pin right") { hand.nudge(1,0) }
+            .background(Color.fill)
+            // The dot stays on the exact spot while the pin lifts off it.
+            .overlay { Ellipse().fill(Color.ink.opacity(0.4)).frame(width:8,height:4) }
+            .overlay {
+                VStack(spacing:0) {
+                    Image(systemName:"house.fill").font(.system(size:18,weight:.semibold)).foregroundStyle(Color.surface).frame(width:40,height:40)
+                        .background(Color.ink,in:Circle()).padding(2).background(Color.surface,in:Circle()).shadow(color:.black.opacity(0.33),radius:4,y:2)
+                    UnevenRoundedRectangle(bottomLeadingRadius:2,bottomTrailingRadius:2).fill(Color.ink).frame(width:3,height:12)
+                }.offset(y:moving ? -38 : -28).animation(Motion.quick,value:moving).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay(alignment:.bottomLeading) { Credits().padding(.horizontal,12).padding(.bottom,32) }
+    }
+}
+private struct Ground: UIViewRepresentable {
+    let at: [Double]?
+    let hand: Hand
+    @Binding var moving: Bool
+    let placed: ([Double]?) -> Void
+    func makeUIView(context: Context) -> MLNMapView {
+        let map = Canvas.new(context.environment.colorScheme == .dark,close:19)
+        map.delegate = hand
+        hand.map = map
+        return map
+    }
+    func updateUIView(_ map: MLNMapView,context: Context) {
+        hand.moving = { moving = $0 }
+        hand.placed = placed
+        hand.look(at,dark:context.environment.colorScheme == .dark)
+    }
+}
+@MainActor private final class Hand: NSObject, @preconcurrency MLNMapViewDelegate {
+    weak var map: MLNMapView?
+    var moving: (Bool) -> Void = { _ in }, placed: ([Double]?) -> Void = { _ in }
+    private var seen: [Double]?, dark: Bool?, touched = false
+    func look(_ at: [Double]?,dark: Bool) {
+        guard let map else { return }
+        if let now = self.dark, now != dark { map.styleURL = Driver.style(dark) }
+        let first = self.dark == nil
+        self.dark = dark
+        guard let at, at != seen, !touched else { return }
+        seen = at
+        if first || Motion.calm { return map.setCenter(at.spot,zoomLevel:16.5,animated:false) }
+        let camera = MLNMapCamera(lookingAtCenter:at.spot,altitude:MLNAltitudeForZoomLevel(16.5,0,at[0],map.bounds.size),pitch:0,heading:0)
+        map.setCamera(camera,withDuration:0.9,animationTimingFunction:.init(name:.easeInEaseOut))
+    }
+    func closer() {
+        guard let map else { return }
+        touched = true
+        map.setZoomLevel(map.zoomLevel+1,animated:!Motion.calm)
+    }
+    /// Moves the pin by a quarter of what is in view.
+    func nudge(_ x: Double,_ y: Double) {
+        guard let map else { return }
+        touched = true
+        map.setCenter(map.convert(.init(x:map.bounds.width*(0.5+x/4),y:map.bounds.height*(0.5+y/4)),toCoordinateFrom:map),animated:!Motion.calm)
+    }
+    func mapView(_ map: MLNMapView,regionWillChangeWith reason: MLNCameraChangeReason,animated: Bool) {
+        if reason.byHand { touched = true; moving(true) }
+    }
+    func mapView(_ map: MLNMapView,regionDidChangeWith reason: MLNCameraChangeReason,animated: Bool) {
+        guard touched else { return }
+        moving(false)
+        placed(map.zoomLevel >= 15 ? [map.centerCoordinate.latitude,map.centerCoordinate.longitude] : nil)
+    }
+}
+private extension MLNCameraChangeReason {
+    var byHand: Bool { !isDisjoint(with:[.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]) }
 }
 
 private struct Route: Equatable {
@@ -76,15 +165,9 @@ private struct Streets: UIViewRepresentable {
     @Binding var following: Bool
     func makeCoordinator() -> Driver { Driver() }
     func makeUIView(context: Context) -> MLNMapView {
-        let map = Canvas(frame:.zero,styleURL:Driver.style(context.environment.colorScheme == .dark))
+        let map = Canvas.new(context.environment.colorScheme == .dark,close:17)
         map.moved = { [weak driver = context.coordinator] in driver?.frame() }
-        map.logoView.isHidden = true; map.attributionButton.isHidden = true; map.compassView.isHidden = true
-        map.isRotateEnabled = false; map.isPitchEnabled = false
         map.isUserInteractionEnabled = !still
-        map.automaticallyAdjustsContentInset = false
-        map.maximumZoomLevel = 17
-        // Kuala Lumpur, until there is a place to look at.
-        map.setCenter(.init(latitude:3.145,longitude:101.7),zoomLevel:11,animated:false)
         map.delegate = context.coordinator
         context.coordinator.map = map
         return map
@@ -102,6 +185,16 @@ private final class Canvas: MLNMapView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if bounds.size != last { last = bounds.size; moved() }
+    }
+    static func new(_ dark: Bool,close: Double) -> Canvas {
+        let map = Canvas(frame:.zero,styleURL:Driver.style(dark))
+        map.logoView.isHidden = true; map.attributionButton.isHidden = true; map.compassView.isHidden = true
+        map.isRotateEnabled = false; map.isPitchEnabled = false
+        map.automaticallyAdjustsContentInset = false
+        map.maximumZoomLevel = close
+        // Kuala Lumpur, until there is a place to look at.
+        map.setCenter(.init(latitude:3.145,longitude:101.7),zoomLevel:11,animated:false)
+        return map
     }
 }
 /// Moves the rider and the camera between one update and the next.
@@ -234,7 +327,7 @@ private final class Canvas: MLNMapView {
         framed = true
     }
     func mapView(_ map: MLNMapView,regionWillChangeWith reason: MLNCameraChangeReason,animated: Bool) {
-        if !reason.isDisjoint(with:[.gesturePan,.gesturePinch,.gestureZoomIn,.gestureZoomOut,.gestureOneFingerZoom]) { left() }
+        if reason.byHand { left() }
     }
 }
 @MainActor private final class Beat {

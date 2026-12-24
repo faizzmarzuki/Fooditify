@@ -25,7 +25,7 @@ class Orders(unittest.TestCase):
         self.other = str(uuid.uuid4())
         self.order = dict(id=str(uuid.uuid4()), shop='burger', qty=dict(burger=1, fries=1),
                           name='Test', phone='0123456789', address='Unit 7, KLCC', note='',
-                          pickup=False, total=2340, promo='FEAST5')
+                          pickup=False, total=2340, promo='FEAST5', to=[3.158, 101.712])
         self.seller = self.call('assign', dict(shop='burger'), api.ADMIN)['token']
 
     def call(self, path, data=None, user=None):
@@ -70,7 +70,7 @@ class Orders(unittest.TestCase):
 
     def test_rejections(self):
         for change in [dict(total=1), dict(qty=dict(burger=-1)), dict(qty=dict(pizza=1)),
-                       dict(address=''), dict(phone='bad'), dict(promo='bogus'),
+                       dict(address=''), dict(to=None), dict(to=[91, 0]), dict(phone='bad'), dict(promo='bogus'),
                        dict(qty=dict(burger=1), total=1690)]:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.call('orders', dict(self.order, **change))
@@ -271,10 +271,9 @@ class Orders(unittest.TestCase):
         home = api.SHOPS['burger']
         near, far = [home['lat'] + .005, home['lng']], [home['lat'] + .03, home['lng']]
         walker, rider = self.rider(kind='walker'), self.rider()
-        self.cooking()  # No position, so nobody knows if it can be walked.
         close, away = self.cooking(to=near), self.cooking(to=far)
         self.assertEqual([(o['id'], o['km'], o['pay']) for o in self.call('offers', user=walker)], [(close, .7, 430)])
-        self.assertEqual([o['pay'] for o in self.call('offers', user=rider)], [500, 500, 684])
+        self.assertEqual([o['pay'] for o in self.call('offers', user=rider)], [500, 684])
         with self.assertRaisesRegex(ValueError, 'no longer available'):
             self.call('accept', dict(id=away), walker)
         self.assertEqual(self.call('accept', dict(id=close), walker)['pay'], 430)

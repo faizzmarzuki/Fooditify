@@ -18,6 +18,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import my.foodify.core.*
 import my.foodify.core.R
 
@@ -45,6 +47,49 @@ class MainActivity:ComponentActivity(){
         Entry("Full name",m.bag.name){m.bag=m.bag.copy(name=it)}
         Entry("Phone number",m.bag.phone,keys=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Phone)){m.bag=m.bag.copy(phone=it)}
         Entry("Street, unit and city",m.bag.address){m.bag=m.bag.copy(address=it)}
+        val home=m.home
+        if(m.bag.pickup) return@Column
+        if(home==null) Quiet("Set your door on the map",Modifier.fillMaxWidth(),R.drawable.ic_pin){m.place()}
+        else Column(Modifier.fillMaxWidth().border(1.dp,palette.line,Soft).clip(Soft)){
+            LiveMap(null,home,Modifier.fillMaxWidth().height(140.dp),still=true)
+            Box(Modifier.padding(horizontal=16.dp)){ Item(R.drawable.ic_pin,"Your door","Riders go to this pin. Tap to move it."){m.place()} }
+        }
+    }
+}
+/** Where the food goes, to the door. The address finds the street and the pin does the rest. */
+@Composable private fun Door(m:Store){
+    val old=remember { m.home }
+    var at by remember { mutableStateOf(old) }
+    var spot by remember { mutableStateOf(old) }
+    var looking by remember { mutableStateOf(old==null) }
+    var kept by remember { mutableStateOf(false) }
+    var moved by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit){
+        if(old!=null) return@LaunchedEffect
+        val found=m.locate()
+        val last=m.bag.to
+        // Adding a unit number should not lose the spot they already chose. .003 degrees is about 300 metres.
+        kept=last!=null && (found==null || abs(found[0]-last[0])<.003 && abs(found[1]-last[1])<.003)
+        at=if(kept) last else found
+        // Somewhere they moved to while waiting wins.
+        if(!moved) spot=at
+        looking=false
+    }
+    var tall by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize()){
+        // Runs on under the sheet's round corners.
+        PinMap(at,Modifier.fillMaxSize().padding(bottom=(with(LocalDensity.current){ tall.toDp() }-24.dp).coerceAtLeast(0.dp)),PaddingValues(bottom=24.dp)){ moved=true;spot=it }
+        Tool(R.drawable.ic_back,"Back",Modifier.statusBarsPadding().padding(16.dp,8.dp),floats=true){m.placed()}
+        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { tall=it.height },RoundedCornerShape(24.dp,24.dp),palette.surface,palette.ink,shadowElevation=12.dp){
+            Column(Modifier.navigationBarsPadding().padding(16.dp,20.dp,16.dp,12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                if(spot!=null && kept && !moved) Title("Is this still your door?","Your address changed. Move the map if the pin is no longer on it.")
+                else if(spot!=null && old==null && !moved) Title("Is the pin on your door?","This is our best guess from your address. Move the map until the pin is on your door.")
+                else if(spot!=null) Title("Is the pin on your door?","Move the map to place it exactly. Riders go where the pin is.")
+                else if(looking) Title("Finding your address",m.bag.address)
+                else Title("Where is your door?",(if(at==null) "We couldn’t find this address. " else "")+"Zoom in and move the map until the pin is on your door.")
+                Big("Use this spot",spot!=null || looking,spot==null && looking){ m.placed(spot) }
+            }
+        }
     }
 }
 @Composable private fun Heart(m:Store,s:Shop){
@@ -191,7 +236,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
     }
 }
 /** What is on screen. Changing any of it moves to the new screen. */
-private data class Place(val page:Int,val shop:String?,val order:String?)
+private data class Place(val page:Int,val shop:String?,val order:String?,val door:Boolean)
 
 /** A shop's page. The tapped photo grows into the header, which shrinks to a title bar on scroll. */
 @Composable private fun ShopPage(m:Store,s:Shop,veg:Boolean,only:(Boolean)->Unit,photo:Modifier,above:Modifier){
@@ -330,9 +375,12 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     LaunchedEffect(owner){ owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){ m.watch() } }
     val order=m.local.orders.find { it.id==m.tracking }
     BackHandler(selected!=null || m.page!=0){
-        if(selected!=null) m.selected=null else if(m.tracking!=null) m.tracking=null else m.go(0)
+        if(m.placing) m.placed() else if(selected!=null) m.selected=null else if(m.tracking!=null) m.tracking=null else m.go(0)
     }
     val home=rememberLazyListState()
+    // Back from the map to the same spot in the bag, but a new visit starts at the top.
+    val checkout=rememberLazyListState()
+    LaunchedEffect(m.page){ if(m.page==2) checkout.scrollToItem(0) }
     val touch=LocalHapticFeedback.current
     var had by remember { mutableIntStateOf(m.count) }
     LaunchedEffect(m.count){ if(m.count>had) touch.performHapticFeedback(HapticFeedbackType.TextHandleMove);had=m.count }
@@ -345,9 +393,9 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
         val i=s?.items?.find { it.id==c.dish }
         if(s!=null && i!=null) DishSheet(m,c,s,i)
     } }
-    val top0=selected==null && order==null && m.page in destinations
-    val bag=m.count>0 && (m.page!=2 || selected!=null) && (selected!=null || order==null)
-    val place=m.shop?.takeIf { m.page==2 && selected==null && m.count>0 && m.local.pending==null }
+    val top0=selected==null && order==null && !m.placing && m.page in destinations
+    val bag=m.count>0 && !m.placing && (m.page!=2 || selected!=null) && (selected!=null || order==null)
+    val place=m.shop?.takeIf { m.page==2 && !m.placing && selected==null && m.count>0 && m.local.pending==null }
     Scaffold(Modifier.imePadding(),contentWindowInsets=WindowInsets(0),bottomBar={
         // Typing needs the room.
         if(!WindowInsets.isImeVisible) Column(if(!top0 && (bag || place!=null)) Modifier.navigationBarsPadding() else Modifier){
@@ -376,11 +424,12 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     }) { insets->
         Column(Modifier.fillMaxSize().padding(insets),horizontalAlignment=Alignment.CenterHorizontally){
             if(m.offline) Box(Modifier.background(palette.surface).statusBarsPadding()){ Offline("Offline. Showing saved data. Tap to retry."){scope.launch { m.refresh() }} }
-            val here=Place(m.page,selected?.id,order?.id)
+            val here=Place(m.page,selected?.id,order?.id,m.placing)
             // Below the offline line there is no status bar left to avoid.
             val clear=if(m.offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
             SharedTransitionLayout(clear){ AnimatedContent(here,label="screen",transitionSpec={
-                if(targetState.shop==initialState.shop && targetState.order!=initialState.order) Motion.drill(targetState.order!=null) else Motion.through()
+                if(targetState.door!=initialState.door && targetState.page==initialState.page) Motion.drill(targetState.door)
+                else if(targetState.shop==initialState.shop && targetState.order!=initialState.order) Motion.drill(targetState.order!=null) else Motion.through()
             }){ place->
                 val screen=this
                 // Only between a shop's card and its page, so the photo flies from one to the other.
@@ -389,11 +438,12 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 val shop=m.shops.find { it.id==place.shop }
                 val shown=m.local.orders.find { it.id==place.order }
                 Box(Modifier.fillMaxSize().background(palette.surface),contentAlignment=Alignment.TopCenter){
-                if(shop!=null) ShopPage(m,shop,veg,{veg=it},flying(shop.id),
+                if(place.door) Door(m)
+                else if(shop!=null) ShopPage(m,shop,veg,{veg=it},flying(shop.id),
                     // Keeps the name and buttons over the flying photo, which is drawn above the page.
                     Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay=1f).animateEnterExit(fadeIn(Motion.fade()),fadeOut(Motion.fade())))
                 else if(shown!=null) Tracking(m,shown){again(shown)}
-                else LazyColumn(Modifier.widthIn(max=650.dp).fillMaxSize().statusBarsPadding(),if(place.page==0) home else rememberLazyListState(),
+                else LazyColumn(Modifier.widthIn(max=650.dp).fillMaxSize().statusBarsPadding(),when(place.page){ 0->home;2->checkout;else->rememberLazyListState() },
                     contentPadding=PaddingValues(16.dp,8.dp,16.dp,24.dp)){
                     when {
                         place.page==2 -> item { Checkout(m){reorder=null;confirm=true} }

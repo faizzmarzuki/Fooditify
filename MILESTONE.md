@@ -100,7 +100,8 @@ A brand font can replace it later in one file per platform. All sizes follow the
 
 Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already know. Evidence for each choice is in [design/RESEARCH.md](design/RESEARCH.md).
 
-- [ ] Welcome, location permission, sign in, address search with a map pin.
+- [x] A pin on the customer's door, set on the map before a delivery and movable from the bag and Profile.
+- [ ] Welcome, location permission, sign in, address suggestions while typing.
 - [x] Home: address bar, search, category photos, offers, shop rows. No skeleton: the saved menu shows at once.
 - [x] Home and shop page rebuilt from research: order again, slim promotion, fee on every card, + on the photo.
 - [x] Shop page: photo grows into a collapsing header, pinned title bar, closed state.
@@ -152,7 +153,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Chat and calls between customer, shop and rider that close when the order ends, then stars and reports.
 - [x] The same map inside all six apps, with the shop, the customer, the rider and the route. No key or billing.
 - [x] Real roads, distances and arrival times when `FOODIFY_ROUTES` points at a routing server.
-- [ ] Run our own routing server, and give customers a pin they can move.
+- [ ] Run our own routing server.
 - [x] Trip: directions in the phone's map app, pickup code, call the customer, cash to collect, hand back, delivered. The trip stays on the phone through a lost signal or restart.
 - [ ] Trip: proof of delivery.
 - [x] Trips, pay and cash collected by day and week.
@@ -207,6 +208,7 @@ Motion explains what changed: where a thing came from, where it went, or that a 
 | Customer | Quantity and totals | − 1 + opens from the +, and numbers roll |
 | Customer | View bag | Rises from the bottom edge with the first dish |
 | All | Live map | The route draws once (0.7 s). The rider glides for the 5 seconds between positions, and the travelled part fades. The camera eases (0.9 s) to keep the next leg in view, and stops following once someone moves the map |
+| Customer | Door pin | The pin lifts off its spot while the map moves (`quick`) and drops when it rests. The map eases to the address it found (0.9 s). |
 | All | Sheet over the map | Follows the finger and lands where the throw was going |
 | Shop | Kitchen board | A ticket fades into its new column, the rest close the gap |
 | Shop | Prep time | The ring fills with the real time left |

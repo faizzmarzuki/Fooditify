@@ -305,9 +305,10 @@ def checkout(body, shop, way):
     if not body['pickup']:
         home = SHOPS[shop['id']]
         place['from'] = [home['lat'], home['lng']]
-        if way:
-            require(way['km'] <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
-            place.update(way, to=body['to'])
+        # The pin sets the distance, the rider's pay and where they go.
+        require(way, 'Set your door on the map')
+        require(way['km'] <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
+        place.update(way, to=body['to'])
     return dict(fields, **place, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
                 promo=body['promo'], total=total, status='Received', rating=0,
                 picks=picks, lines=list(lines),
@@ -500,7 +501,7 @@ def handle(db, route, key, body):
     owner = digest(key)
     admin = secrets.compare_digest(key, ADMIN)
     way = None
-    # Looked up before the database is locked. Null when the phone could not place the address.
+    # Looked up before the database is locked.
     if route == 'POST /orders' and body.get('to') and not body['pickup']:
         home = SHOPS[body['shop']]
         way = path_to([home['lat'], home['lng']], spot(body['to']))

@@ -7,7 +7,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -54,58 +54,12 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
     /** A still picture inside a card lets the page scroll under the finger. */
     still:Boolean=false){
     val context=LocalContext.current
-    val dark=isSystemInDarkTheme()
-    val view=remember {
-        MapLibre.getInstance(context)
-        // Kuala Lumpur, until there is a place to look at.
-        MapView(context,MapLibreMapOptions.createFromAttributes(context).camera(CameraPosition.Builder().target(LatLng(3.145,101.7)).zoom(12.0).build()).textureMode(true).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
-            .rotateGesturesEnabled(false).tiltGesturesEnabled(false).scrollGesturesEnabled(!still).zoomGesturesEnabled(!still).doubleTapGesturesEnabled(!still)
-            .quickZoomGesturesEnabled(!still).maxZoomPreference(17.0))
-    }
-    val life=LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(life,view){
-        var at=Lifecycle.State.INITIALIZED
-        // A new observer is first told every step the screen has already taken.
-        val follow=LifecycleEventObserver { _,event->
-            when(event){
-                Lifecycle.Event.ON_CREATE -> view.onCreate(null)
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
-                Lifecycle.Event.ON_DESTROY -> view.onDestroy()
-                else -> {}
-            }
-            at=event.targetState
-        }
-        life.addObserver(follow)
-        onDispose {
-            life.removeObserver(follow)
-            if(at.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
-            if(at.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
-            if(at.isAtLeast(Lifecycle.State.CREATED)) view.onDestroy()
-        }
-    }
-    var map by remember { mutableStateOf<MapLibreMap?>(null) }
-    var style by remember { mutableStateOf<Style?>(null) }
+    val (view,map)=streets(!still)
     var size by remember { mutableStateOf(IntSize.Zero) }
     var following by remember { mutableStateOf(true) }
-    DisposableEffect(view){
-        var gone=false
-        view.getMapAsync { m-> if(!gone){
-            map=m
-            m.addOnCameraMoveStartedListener { why-> if(why==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) following=false }
-        } }
-        onDispose { gone=true }
-    }
+    LaunchedEffect(map){ map?.addOnCameraMoveStartedListener { why-> if(why==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) following=false } }
     val ink=palette.ink.toArgb();val paper=palette.surface.toArgb()
-    DisposableEffect(map,dark,walks){
-        var gone=false
-        style=null
-        val json=context.assets.open(if(dark) "map_dark.json" else "map_light.json").bufferedReader().use { it.readText() }
-        map?.setStyle(Style.Builder().fromJson(json)){ s-> if(!gone){ s.dress(context,ink,paper,walks);style=s } }
-        onDispose { gone=true }
-    }
+    val style=styled(map,walks){ dress(context,ink,paper,walks) }
 
     // The rider glides for about the gap between two positions, so they keep moving until the next one.
     val place=if(step!=null && path.isNotEmpty()) path.at(step) else rider
@@ -156,18 +110,81 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
         framed=true
     }
     Box(modifier.background(palette.fill).onSizeChanged { size=it }){
-        AndroidView({ view },Modifier.fillMaxSize().clearAndSetSemantics { contentDescription="Map of this delivery" })
+        AndroidView({ view },Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().semantics { contentDescription=if(from==null && to!=null) "Map of your door" else "Map of this delivery" })
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(inset).padding(12.dp,8.dp),verticalAlignment=Alignment.Bottom){
-            val links=LocalUriHandler.current
-            Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap",Modifier.weight(1f).wrapContentWidth(Alignment.Start).clickable(onClickLabel="Map credits"){ links.openUri("https://www.openstreetmap.org/copyright") }
-                .background(palette.surface.copy(alpha=.7f),RoundedCornerShape(4.dp)).padding(horizontal=4.dp),
-                color=palette.muted,fontSize=10.sp,lineHeight=12.sp)
+            Credits(Modifier.weight(1f).wrapContentWidth(Alignment.Start))
             AnimatedVisibility(!following,enter=fadeIn(Motion.fade())+scaleIn(Motion.quick(),.8f),exit=fadeOut(Motion.fade())+scaleOut(Motion.quick(),.8f)){
                 Tool(R.drawable.ic_locate,"Show the delivery",floats=true){ following=true }
             }
         }
     }
 }
+/** The map's view, alive for as long as its screen, and the map once it is ready. */
+@Composable private fun streets(moves:Boolean,close:Double=17.0):Pair<MapView,MapLibreMap?>{
+    val context=LocalContext.current
+    val view=remember {
+        MapLibre.getInstance(context)
+        // Kuala Lumpur, until there is a place to look at.
+        MapView(context,MapLibreMapOptions.createFromAttributes(context).camera(CameraPosition.Builder().target(LatLng(3.145,101.7)).zoom(12.0).build()).textureMode(true).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
+            .rotateGesturesEnabled(false).tiltGesturesEnabled(false).scrollGesturesEnabled(moves).zoomGesturesEnabled(moves).doubleTapGesturesEnabled(moves)
+            .quickZoomGesturesEnabled(moves).maxZoomPreference(close))
+    }
+    // Its own words are the map library's, so each map here says what it shows.
+    LaunchedEffect(view){ view.importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+    val life=LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(life,view){
+        var at=Lifecycle.State.INITIALIZED
+        // A new observer is first told every step the screen has already taken.
+        val follow=LifecycleEventObserver { _,event->
+            when(event){
+                Lifecycle.Event.ON_CREATE -> view.onCreate(null)
+                Lifecycle.Event.ON_START -> view.onStart()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_STOP -> view.onStop()
+                Lifecycle.Event.ON_DESTROY -> view.onDestroy()
+                else -> {}
+            }
+            at=event.targetState
+        }
+        life.addObserver(follow)
+        onDispose {
+            life.removeObserver(follow)
+            if(at.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
+            if(at.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
+            if(at.isAtLeast(Lifecycle.State.CREATED)) view.onDestroy()
+        }
+    }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    DisposableEffect(view){
+        var gone=false
+        view.getMapAsync { if(!gone) map=it }
+        onDispose { gone=true }
+    }
+    return view to map
+}
+/** Puts on Foodify's style, and again when the phone turns dark or the key changes. Null until it shows. */
+@Composable private fun styled(map:MapLibreMap?,key:Any?=null,dress:Style.()->Unit={}):Style?{
+    val context=LocalContext.current
+    val dark=isSystemInDarkTheme()
+    var style by remember { mutableStateOf<Style?>(null) }
+    DisposableEffect(map,dark,key){
+        var gone=false
+        style=null
+        val json=context.assets.open(if(dark) "map_dark.json" else "map_light.json").bufferedReader().use { it.readText() }
+        map?.setStyle(Style.Builder().fromJson(json)){ s-> if(!gone){ s.dress();style=s } }
+        onDispose { gone=true }
+    }
+    return style
+}
+@Composable private fun Credits(modifier:Modifier){
+    val links=LocalUriHandler.current
+    Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap",modifier.clickable(onClickLabel="Map credits"){ links.openUri("https://www.openstreetmap.org/copyright") }
+        .background(palette.surface.copy(alpha=.7f),RoundedCornerShape(4.dp)).padding(horizontal=4.dp),
+        color=palette.muted,fontSize=10.sp,lineHeight=12.sp)
+}
+
 private fun Style.dress(context:Context,ink:Int,paper:Int,walks:Boolean){
     listOf("passed","arc","road","shop","home","rider").forEach { addSource(GeoJsonSource(it)) }
     addImage("shop",pin(context,R.drawable.ic_shop,paper,ink,ink,34))
@@ -196,6 +213,56 @@ private fun pin(context:Context,icon:Int,fill:Int,ink:Int,ring:Int,size:Int):Bit
         context.getDrawable(icon)!!.mutate().apply { setTint(ink);setBounds((mid-half).toInt(),(mid-half).toInt(),(mid+half).toInt(),(mid+half).toInt()) }.draw(this)
     }
     return image
+}
+
+/**
+ * A map that moves under a pin in its middle, for pointing at a place exactly. It shows [at] until someone moves it.
+ * Then it says where the pin is each time it rests, or null while it is too far out to point at one door.
+ */
+@Composable fun PinMap(at:List<Double>?,modifier:Modifier=Modifier,inset:PaddingValues=PaddingValues(),placed:(List<Double>?)->Unit){
+    val (view,map)=streets(true,19.0)
+    styled(map)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var moving by remember { mutableStateOf(false) }
+    var touched by remember { mutableStateOf(false) }
+    val tell by rememberUpdatedState(placed)
+    LaunchedEffect(map){
+        map?.addOnCameraMoveStartedListener { why-> if(why==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){ moving=true;touched=true } }
+        map?.addOnCameraIdleListener { if(touched){
+            moving=false
+            val seen=map.cameraPosition
+            tell(seen.target?.takeIf { seen.zoom>=15 }?.let { listOf(it.latitude,it.longitude) })
+        } }
+    }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(map,at){
+        if(map==null) return@LaunchedEffect
+        if(at!=null && !touched) CameraUpdateFactory.newLatLngZoom(LatLng(at[0],at[1]),16.5).let { if(shown) map.easeCamera(it,900) else map.moveCamera(it) }
+        shown=true
+    }
+    // For those who can't drag the map.
+    fun act(label:String,to:MapLibreMap.()->CameraUpdate)=CustomAccessibilityAction(label){
+        touched=true
+        map?.run { easeCamera(to(),300) }
+        map!=null
+    }
+    /** Moves the pin by a quarter of what is in view. */
+    fun nudge(label:String,x:Int,y:Int)=act(label){ CameraUpdateFactory.newLatLng(projection.fromScreenLocation(PointF(size.width*(.5f+x*.25f),size.height*(.5f+y*.25f)))) }
+    val lift by animateDpAsState(if(moving) 10.dp else 0.dp,Motion.quick(),label="lift")
+    Box(modifier.background(palette.fill).onSizeChanged { size=it }){
+        AndroidView({ view },Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().semantics {
+            contentDescription="Map with your pin in the middle"
+            customActions=listOf(act("Zoom in"){ CameraUpdateFactory.zoomBy(1.0) },nudge("Move the pin up",0,-1),nudge("Move the pin down",0,1),nudge("Move the pin left",-1,0),nudge("Move the pin right",1,0))
+        })
+        // The dot stays on the exact spot while the pin lifts off it.
+        Box(Modifier.align(Alignment.Center).size(8.dp,4.dp).background(palette.ink.copy(alpha=.4f),CircleShape))
+        Column(Modifier.align(Alignment.Center).offset { IntOffset(0,(-28.dp-lift).roundToPx()) },horizontalAlignment=Alignment.CenterHorizontally){
+            Surface(Modifier.size(44.dp),CircleShape,palette.ink,palette.surface,shadowElevation=6.dp,border=BorderStroke(2.dp,palette.surface)){ Box(contentAlignment=Alignment.Center){ Glyph(R.drawable.ic_home) } }
+            Box(Modifier.size(3.dp,12.dp).background(palette.ink,RoundedCornerShape(bottomStart=2.dp,bottomEnd=2.dp)))
+        }
+        Credits(Modifier.align(Alignment.BottomStart).padding(inset).padding(12.dp,8.dp))
+    }
 }
 
 /** A map with a sheet over it. The sheet rises as far as its content needs, up to half the screen, and drags open from there. */

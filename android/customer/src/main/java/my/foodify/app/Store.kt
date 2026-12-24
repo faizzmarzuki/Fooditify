@@ -14,8 +14,8 @@ import java.util.UUID
     val phone:String="",val address:String="",val note:String="",val promo:String="",val total:Int=0,
     /** How many of each line. A line is a dish, or a customised one described in picks. */
     val qty:Map<String,Int> = emptyMap(),val picks:Map<String,Pick> = emptyMap(),val pickup:Boolean=false,
-    /** Where the address is, which sets the distance. Null when the phone can’t tell. */
-    val to:List<Double>?=null)
+    /** Where the customer put the pin, and the address it was for. */
+    val to:List<Double>?=null,val pinned:String="")
 class Line(val key:String,val pick:Pick,val dish:Dish,val n:Int,val unit:Int)
 /** The dish open on the sheet, and the bag line being changed, if any. */
 data class Choosing(val shop:String,val dish:String,val line:String?=null)
@@ -34,6 +34,9 @@ class Store(app:Application):AndroidViewModel(app) {
     var selected by mutableStateOf<String?>(null)
     /** The order open on the tracking screen. */
     var tracking by mutableStateOf<String?>(null)
+    /** Whether the map for placing the pin is open. */
+    var placing by mutableStateOf(false)
+        private set
     var offline by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -53,6 +56,8 @@ class Store(app:Application):AndroidViewModel(app) {
     val fee get()=if(bag.pickup) 0 else shop?.fee?:0
     val discount get()=if(bag.promo=="FEAST5" && subtotal>=2500) 500 else 0
     val total get()=subtotal+fee-discount
+    /** The customer's door. A new address needs a new look at the pin. */
+    val home get()=bag.to?.takeIf { bag.pinned==bag.address.trim() }
     private fun save(l:Local){
         local=l
         prefs.edit().putString("local",json.encodeToString(l)).apply()
@@ -64,6 +69,7 @@ class Store(app:Application):AndroidViewModel(app) {
         choosing=null
         selected=null
         tracking=null
+        placing=false
         page=n
     }
     fun change(s:Shop,p:Pick,d:Int){
@@ -84,7 +90,7 @@ class Store(app:Application):AndroidViewModel(app) {
     }
     fun replace(o:Order?=null){
         if(local.pending==null) bag=Bag(shop=o?.shop?:"",qty=o?.qty.orEmpty(),picks=o?.picks.orEmpty(),pickup=bag.pickup,
-            name=bag.name,phone=bag.phone,address=bag.address,promo=if(o==null) "" else bag.promo)
+            name=bag.name,phone=bag.phone,address=bag.address,to=bag.to,pinned=bag.pinned,promo=if(o==null) "" else bag.promo)
         prune()
         go(2)
     }
@@ -132,13 +138,21 @@ class Store(app:Application):AndroidViewModel(app) {
         go(3)
         tracking=placed
     }
-    /** Finds the address with the phone's own lookup. */
-    // shortcut: trusts the first match, let the customer move a pin before real orders
-    @Suppress("DEPRECATION") private suspend fun locate(address:String)=withContext(Dispatchers.IO){
-        runCatching { android.location.Geocoder(getApplication()).getFromLocationName("$address, Malaysia",1)?.firstOrNull() }.getOrNull()
+    fun place(){ if(bag.address.trim().length<5) error="Enter your street, unit and city first." else placing=true }
+    /** Closes the map, with the pin on the customer's door unless they went back. */
+    fun placed(at:List<Double>?=null){
+        if(at!=null) bag=bag.copy(to=at,pinned=bag.address.trim())
+        placing=false
+    }
+    /** Finds the address with the phone's own lookup. Null when it can't. */
+    @Suppress("DEPRECATION") suspend fun locate()=withContext(Dispatchers.IO){
+        runCatching { android.location.Geocoder(getApplication()).getFromLocationName("${bag.address}, Malaysia",1)?.firstOrNull() }.getOrNull()
+            // For an address it doesn't know, it can offer another country, or the middle of a whole city.
+            ?.takeIf { it.countryCode=="MY" && it.featureName !in listOf(it.countryName,it.adminArea,it.locality) }
     }?.let { listOf(it.latitude,it.longitude) }
     fun send(o:Order?=null,rating:Int?=null){
         if(busy) return
+        if(o==null && local.pending==null && !bag.pickup && home==null) return place()
         busy=true
         viewModelScope.launch {
             try {
@@ -149,7 +163,7 @@ class Store(app:Application):AndroidViewModel(app) {
                     }
                     api.request<Order>("update",body.toString())
                 } else {
-                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total,to=if(bag.pickup) null else locate(bag.address))))
+                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total,to=if(bag.pickup) null else home)))
                     api.request<Order>("orders",json.encodeToString(local.pending)).also { finish() }
                 }
                 revision++

@@ -1,5 +1,5 @@
 import SwiftUI
-import CoreLocation
+import MapKit
 
 struct Bag: Codable {
     var id = UUID().uuidString
@@ -10,8 +10,9 @@ struct Bag: Codable {
     var picks: [String:Pick]? = nil
     var total = 0
     var pickup = false
-    /// Where the address is, which sets the distance. Nil when the phone can't tell.
+    /// Where the customer put the pin, and the address it was for.
     var to: [Double]? = nil
+    var pinned: String? = nil
 }
 struct Line: Identifiable {
     let id: String, pick: Pick, dish: Dish, n: Int, unit: Int
@@ -48,6 +49,8 @@ enum Place: Hashable { case saved, bag, shop(String) }
     @Published var explore: [Place] = []
     @Published var orders: [String] = []
     @Published var choosing: Choosing?
+    /// Whether the map for placing the pin is open.
+    @Published var placing = false
     private var revision = 0
     private var seen = ""
     var api: API { API(token:local.token) }
@@ -69,6 +72,9 @@ enum Place: Hashable { case saved, bag, shop(String) }
     var fee: Int { bag.pickup ? 0 : shop?.fee ?? 0 }
     var discount: Int { bag.promo == "FEAST5" && subtotal >= 2500 ? 500 : 0 }
     var total: Int { subtotal + fee - discount }
+    private var address: String { bag.address.trimmingCharacters(in:.whitespaces) }
+    /// The customer's door. A new address needs a new look at the pin.
+    var home: [Double]? { bag.pinned == address ? bag.to : nil }
     func change(_ s: Shop, _ p: Pick, _ delta: Int) {
         guard local.pending == nil else { openBag(); return }
         guard bag.qty.isEmpty || bag.shop == s.id else {
@@ -149,14 +155,24 @@ enum Place: Hashable { case saved, bag, shop(String) }
         tab = 1
         orders = placed.map { [$0] } ?? []
     }
-    /// Finds the address with the phone's own lookup.
-    // shortcut: trusts the first match, let the customer move a pin before real orders
-    private func locate(_ address: String) async -> [Double]? {
-        guard let at = try? await CLGeocoder().geocodeAddressString(address+", Malaysia").first?.location?.coordinate else { return nil }
-        return [at.latitude,at.longitude]
+    func place() { if address.count < 5 { error = "Enter your street, unit and city first." } else { placing = true } }
+    func pin(_ at: [Double]) {
+        local.bag.to = at; local.bag.pinned = address
+        placing = false
+    }
+    /// Finds the address, or a place by its name, with the phone's own lookup. Nil when it can't.
+    func locate() async -> [Double]? {
+        let ask = MKLocalSearch.Request()
+        ask.naturalLanguageQuery = address+", Malaysia"
+        guard let found = try? await MKLocalSearch(request:ask).start().mapItems.first else { return nil }
+        // For an address it doesn't know, it offers another country, or the middle of a whole city.
+        let p = found.placemark
+        guard p.isoCountryCode == "MY", ![p.country,p.administrativeArea,p.locality].contains(found.name) else { return nil }
+        return [p.coordinate.latitude,p.coordinate.longitude]
     }
     func send(_ update: [String:Any]? = nil) async {
         guard !busy else { return }
+        if update == nil, local.pending == nil, !bag.pickup, home == nil { return place() }
         busy = true
         defer { busy = false }
         do {
@@ -167,8 +183,7 @@ enum Place: Hashable { case saved, bag, shop(String) }
                 var b = bag
                 b.total = total
                 if local.pending == nil {
-                    // Looked up once, because a retry must send the same order.
-                    b.to = b.pickup ? nil : await locate(b.address)
+                    b.to = b.pickup ? nil : home
                     local.pending = b
                 }
                 result = try await api.request("orders", JSONEncoder().encode(local.pending))

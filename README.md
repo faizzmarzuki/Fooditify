@@ -16,7 +16,7 @@ The shared folders hold models, networking, colors, type, motion, controls, the 
 
 ## Customer navigation and preview
 
-The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. A live delivery fills the screen with Foodify's own map, under a sheet with the arrival time, the people on the order and its details.
+The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. Before a first delivery, and after an address change, **Place order** opens a map to put a pin on the customer's door. It can also be set or moved from the bag and Profile. **Track order** opens a live screen that follows the status from the staff desk and rider. A live delivery fills the screen with Foodify's own map, under a sheet with the arrival time, the people on the order and its details.
 
 **Foodify-tour.html** beside this folder shows six SwiftUI renders from before the redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
@@ -56,7 +56,7 @@ The shop app has three tabs: Orders, Menu and Shop. **Menu** adds a dish with a 
 
 ## Riders
 
-An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. A map shows the way the whole time, and turn-by-turn directions open in the phone's own map app.
+An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. A map shows the way the whole time, and turn-by-turn directions to the customer's pin open in the phone's own map app.
 
 While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again.
 
@@ -69,7 +69,7 @@ Riders and walkers earn a fixed amount for the first stretch, then more for each
 | Rider (motorcycle) | RM 5.00 up to 2 km | RM 0.80 | 12 km |
 | Walker | RM 4.00 up to 0.5 km | RM 1.50 | 1.5 km |
 
-Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The phone turns the customer's address into a position when they order. If it can't, the order goes only to riders and pays the RM 5.00 minimum. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
+Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The customer's position is the pin they put on their door. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
 
 #### Documents
 
@@ -116,7 +116,7 @@ All six apps draw the same map with [MapLibre](https://maplibre.org/) (BSD licen
 - **Credits** to OpenFreeMap, OpenMapTiles and OpenStreetMap must stay visible on every map.
 - **Privacy:** the tile host sees a phone's internet address and which area it looks at. It gets no names, orders or exact addresses.
 - **Roads:** without a routing server the shop and customer are joined by a dotted curve. Set `FOODIFY_ROUTES` to an [OSRM](https://project-osrm.org/) server and the service adds the real road, distance and arrival time. Use our own server: it learns where customers live.
-- **Addresses** are looked up by the phone. When it finds no match, the order still goes through, but without a home pin, a route or an arrival time. Give customers a pin they can move before taking real orders.
+- **Addresses** are looked up by the phone's own service (Apple or Google) to give the pin a starting point. The customer moves the map until the pin is on their door, and deliveries need one: the service refuses an order without it. A wrong match can still be accepted by mistake, so riders also see the address and phone number.
 - **Movement:** phones send a position every 5 seconds, and the pin glides between them. The arrival time counts cooking, distance and 2 minutes at the door, rounded up to 5 minutes. `SPEED` in `server/api.py` holds the assumed speeds.
 
 ## Mobile builds

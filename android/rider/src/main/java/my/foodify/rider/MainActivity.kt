@@ -227,7 +227,7 @@ private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null
     MapSheet({ LiveMap(t?.from?:offer?.from,t?.to,Modifier.fillMaxSize(),m.here,m.shift?.kind=="walker",t?.path.orEmpty(),t?.road==true,going=t?.carrying==true,inset=it) },{
         if(t!=null) Tool(R.drawable.ic_navigate,if(t.carrying) "Directions to the customer" else "Directions to the shop",Modifier.align(Alignment.TopEnd),floats=true){
             val shop=m.shop(t.shop)
-            context.go(m,if(t.carrying) t.address else "${shop.name}, ${shop.area}")
+            context.go(m,if(t.carrying) t.to?.joinToString(",")?:t.address else "${shop.name}, ${shop.area}") // The pin, not the address, is the door.
         }
     },{
         Problem(m.error)
@@ -313,7 +313,7 @@ private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null
 private fun number(t:Trip)="Order #"+t.id.take(8)
 /** Turn by turn belongs to the phone's own map app. */
 private fun Context.go(m:Store,to:String){
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(to)))) }.onFailure { m.error="No map app is installed." }
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(to,",")))) }.onFailure { m.error="No map app is installed." }
 }
 
 @Composable private fun Collect(m:Store,t:Trip){

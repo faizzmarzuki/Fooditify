@@ -55,6 +55,7 @@ struct Content: View {
                 DishSheet(m:m,s:s,i:i,old:m.lines.first { $0.id == c.line })
             }
         }
+        .fullScreenCover(isPresented:$m.placing) { Door(m:m) }
         .task(id:phase) { if phase == .active { await m.watch() } }
         .alert("Foodify",isPresented:Binding(get:{m.error != nil},set:{_ in m.error=nil})) {
             Button("OK") { m.error=nil }
@@ -90,6 +91,7 @@ struct Content: View {
             Entry(label:"Full name",text:$m.local.bag.name)
             Entry(label:"Phone number",text:$m.local.bag.phone,keys:.phonePad)
             Entry(label:"Street, unit and city",text:$m.local.bag.address)
+            if !m.bag.pickup { DoorCard(m:m) }
         }
     }
     private var checkout: some View {
