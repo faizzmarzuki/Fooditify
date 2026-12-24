@@ -24,11 +24,15 @@ import my.foodify.core.*
 @Serializable data class Paper(val state:String,val until:String?=null)
 @Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String,val photo:String?=null,
     /** Road distance from the shop, when the address could be placed, and what this rider earns. */
-    val km:Double?=null,val pay:Int=0)
+    val km:Double?=null,val pay:Int=0,val from:List<Double>?=null)
 /** A delivery this rider accepted. Customer details are gone once it is completed. */
 @Serializable data class Trip(val id:String,val shop:String,val status:String,val summary:String,val total:Int,
     val name:String="",val phone:String="",val address:String="",val note:String="",val photo:String?=null,
-    val km:Double?=null,val pay:Int=0,val shopPhone:String="",val rated:Map<String,Int> = emptyMap(),val messages:Int=0){
+    val km:Double?=null,val pay:Int=0,val shopPhone:String="",val rated:Map<String,Int> = emptyMap(),val messages:Int=0,
+    /** Where the shop and the customer's door are. */
+    val from:List<Double>?=null,val to:List<Double>?=null,
+    /** The line between them, and whether it follows roads. */
+    val path:List<List<Double>> = emptyList(),val road:Boolean=false){
     val carrying get()=status=="On the way"
 }
 
@@ -62,8 +66,8 @@ class Store(private val app:Application) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-    /** Counts failures, so the same message can shake again. */
-    var fails by mutableIntStateOf(0)
+    /** Where the rider is now, for their own map. */
+    var here by mutableStateOf<List<Double>?>(null)
         private set
     /** Whether Foodify is on screen. */
     var visible by mutableStateOf(false)
@@ -85,7 +89,7 @@ class Store(private val app:Application) {
 
     init {
         scope.launch { snapshotFlow { key!="" && (visible || working) }.collectLatest { if(it) watch() } }
-        scope.launch { snapshotFlow { working }.collectLatest { if(it) share() } }
+        scope.launch { snapshotFlow { working }.collectLatest { if(it) share() else here=null } }
     }
     fun show(on:Boolean){
         visible=on
@@ -109,7 +113,7 @@ class Store(private val app:Application) {
         if(t?.status=="Ready" && trip?.status=="Preparing") if(!visible) news=Alert(t.id,"Order packed",shop(t.shop).name+" is ready for you.")
         trip=t;keep("trip",t);if(t!=null){ offers=emptyList();seen="" }
     }
-    private fun fail(msg:String?){ error=msg;fails++ }
+    private fun fail(msg:String?){ error=msg }
 
     fun signIn(text:String){
         val entry=text.trim()
@@ -238,6 +242,7 @@ class Store(private val app:Application) {
 
     /** Sends the rider's position every few seconds. */
     private suspend fun share()=places().conflate().collect { p->
+        here=listOf(p.latitude,p.longitude)
         try { api.send("shift",buildJsonObject { put("lat",p.latitude);put("lng",p.longitude) }.toString()) }
         catch(e:CancellationException){ throw e }
         catch(_:Exception){ currentCoroutineContext().ensureActive() } // The next position replaces this one.

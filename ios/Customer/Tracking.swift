@@ -1,57 +1,69 @@
 import SwiftUI
-import MapKit
 
-extension Content {
-    /// One order, live. Every scene follows the status the server reports.
-    func tracking(_ o: Order) -> some View {
+/// One order, live. A delivery is a map for as long as there is something to follow.
+struct Tracking: View {
+    @ObservedObject var m: Store
+    let o: Order
+    let reorder: () -> Void
+    @State private var ask = false
+    var body: some View {
+        let live = o.active && !o.pickup && o.from != nil
+        Swap(key:live ? "map" : "page",alignment:.top) {
+            if live {
+                MapSheet(about:o.status) { inset in
+                    LiveMap(from:o.from,to:o.to,rider:o.lat.flatMap { lat in o.lng.map { [lat,$0] } },walks:o.riderKind == "walker",path:o.path,road:o.road,step:o.step,going:o.status == "On the way",inset:inset)
+                } top: {} controls: { EmptyView() } sheet: { sheet }
+            } else {
+                Page {
+                    Art(name:["Completed":"order-delivered","Cancelled":"order-cancelled","Preparing":"shop-kitchen"][o.status] ?? "shop-open").frame(maxWidth:.infinity).frame(height:200)
+                    sheet
+                }.refreshable { await m.refresh() }
+            }
+        }
+        .background(Color.surface.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline).toolbarBackground(live ? .hidden : .automatic,for:.navigationBar)
+        .sensoryFeedback(trigger:o.status) { _,new in new == "Completed" ? .success : .impact }
+        .alert("Cancel this order?",isPresented:$ask) {
+            Button("Cancel order",role:.destructive) { Task { await m.send(["id":o.id,"status":"Cancelled"]) } }
+            Button("Keep order",role:.cancel) {}
+        } message: { Text("The shop hasn’t accepted it yet, so there is nothing to pay.") }
+    }
+    @ViewBuilder private var sheet: some View {
         let shop = m.shops.first { $0.id == o.shop }
         let name = shop?.name ?? o.shop
-        let stages = o.stages
-        let now = stages.firstIndex(of:o.status) ?? 0
-        let (title,detail) = headline(o,name,shop?.area ?? "")
-        return ScrollView {
-            VStack(alignment:.leading,spacing:18) {
-                Button("‹ Orders") { go(3) }.frame(minHeight:44)
-                VStack(alignment:.leading,spacing:6) {
-                    Text(title).font(.largeTitle.bold())
-                    Text(detail).foregroundStyle(Color.muted)
-                }.id(o.status).transition(.opacity).accessibilityElement(children:.combine)
-                Scene(order:o).id(o.status).transition(calm ? .opacity : .scale(scale:0.9).combined(with:.opacity))
-                if o.status != "Cancelled" {
-                    VStack(alignment:.leading,spacing:8) {
-                        HStack(spacing:4) {
-                            ForEach(stages.indices,id:\.self) { k in
-                                Capsule().fill(Color.line).overlay {
-                                    Capsule().fill(Color.pandan).scaleEffect(x:k <= now ? 1 : 0,anchor:.leading)
-                                }.frame(height:7).clipShape(Capsule())
-                            }
-                        }.accessibilityHidden(true)
-                        Text("Step \(now+1) of \(stages.count) · \(o.status)").font(.subheadline).foregroundStyle(Color.muted)
-                    }
-                }
-                VStack(alignment:.leading,spacing:12) {
-                    HStack(spacing:12) {
-                        Photo(id:shop?.art ?? o.shop).frame(width:68,height:60).clipShape(RoundedRectangle(cornerRadius:15))
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(name).font(.headline)
-                            Text("#\(o.id.prefix(8))").font(.caption)
-                        }
-                    }
-                    if let rider = o.riderName { Label((o.riderKind == "walker" ? "Walker: " : "Rider: ")+rider,systemImage:"person.fill") }
-                    Text(o.summary)
-                    Text((o.pickup ? "Pickup" : "Delivery")+" · "+rm(o.total)).bold()
-                    actions(o)
-                }.frame(maxWidth:.infinity,alignment:.leading).panel().disabled(m.busy)
-                Together(api:m.api,id:o.id,me:"buyer",status:o.status,people:[Person(who:"staff",name:name,phone:o.shopPhone ?? "")]
-                    + (o.riderName.map { [Person(who:"rider",name:$0,phone:o.riderPhone ?? "")] } ?? []),rated:o.rated ?? [:],messages:o.messages ?? 0).panel()
-            }.padding(18).frame(maxWidth:650).frame(maxWidth:.infinity)
-            .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:o.status)
+        let (title,detail) = headline(name,shop?.area ?? "")
+        Swap(key:o.status) {
+            VStack(alignment:.leading,spacing:4) {
+                // The time is what people look for, so it is the largest thing on the page.
+                if let arrive = o.arrive {
+                    Text(title).font(.strong)
+                    Text("About "+clock(arrive)).font(.display).contentTransition(.numericText()).animation(Motion.quick,value:arrive)
+                } else { Text(title).font(.heading) }
+                Text(detail).foregroundStyle(Color.muted)
+            }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
         }
-        .refreshable { await m.refresh() }
-        .background(Color.surface.ignoresSafeArea())
-        .sensoryFeedback(trigger:o.status) { _,new in new == "Completed" ? .success : .impact }
+        if o.active {
+            let now = o.stages.firstIndex(of:o.status) ?? 0
+            VStack(alignment:.leading,spacing:8) {
+                Steps(count:o.stages.count,now:now)
+                Text("Step \(now+1) of \(o.stages.count)").font(.small).foregroundStyle(Color.muted)
+            }
+        }
+        Together(api:m.api,id:o.id,me:"buyer",status:o.status,people:(o.riderName.map { [Person(who:"rider",name:$0,phone:o.riderPhone ?? "",walks:o.riderKind == "walker")] } ?? [])
+            + [Person(who:"staff",name:name,phone:o.shopPhone ?? "")],rated:o.rated ?? [:],messages:o.messages ?? 0)
+        Divider()
+        HStack(alignment:.top,spacing:12) {
+            Photo(id:shop?.art ?? o.shop).frame(width:56,height:56).clipShape(soft)
+            VStack(alignment:.leading,spacing:2) {
+                Text("Order #\(o.id.prefix(8))").font(.strong)
+                Text(o.summary).foregroundStyle(Color.muted)
+            }
+        }.accessibilityElement(children:.combine)
+        Ends { Text(o.pickup ? "Cash at pickup" : "Cash at the door") } end: { Text(rm(o.total)).font(.strong) }
+        if o.status == "Received" { Item(icon:"xmark",title:"Cancel order",danger:true) { if !m.busy { ask = true } } }
+        if !o.active { Quiet(label:"Order again",enabled:!m.busy,tap:reorder) }
     }
-    private func headline(_ o: Order,_ shop: String,_ area: String) -> (String,String) {
+    private func headline(_ shop: String,_ area: String) -> (String,String) {
         switch o.status {
         case "Received": ("Order sent","Waiting for \(shop) to accept it.")
         case "Preparing": ("Cooking now","\(shop) is making your food."+(o.due.flatMap { $0 > Date.now.timeIntervalSince1970 ? " Ready around \(clock($0))." : nil } ?? ""))
@@ -61,61 +73,5 @@ extension Content {
         case "Completed": ("Enjoy your food",o.pickup ? "Your order was collected." : "Your order was delivered.")
         default: ("Order cancelled",(o.reason.map { "\(shop) declined it: \($0). " } ?? "")+"There is nothing to pay.")
         }
-    }
-}
-
-private struct Scene: View {
-    let order: Order
-    var body: some View {
-        Group {
-            switch order.status {
-            case "Received": Drift { Art(name:"shop-open") }
-            case "Preparing": Art(name:"shop-kitchen").overlay { Steam() }
-            case "Ready": Drift { Art(name:order.pickup ? "shop-open" : "rider-pickup") }
-            case "On the way":
-                if let lat = order.lat, let lng = order.lng { RiderMap(place:.init(latitude:lat,longitude:lng),shop:order.from,home:order.to) }
-                else { Ride() }
-            case "Completed": Art(name:"order-delivered")
-            default: Art(name:"order-cancelled")
-            }
-        }.frame(maxWidth:.infinity).frame(height:270)
-    }
-}
-
-/// Keeps the rider in the middle and glides the map between reported positions.
-private struct RiderMap: View {
-    let place: CLLocationCoordinate2D
-    let shop, home: [Double]?
-    @State private var camera: MapCameraPosition
-    @State private var last = Date.now
-    @State private var left = false
-    @Environment(\.accessibilityReduceMotion) private var calm
-    init(place: CLLocationCoordinate2D,shop: [Double]?,home: [Double]?) {
-        self.place = place; self.shop = shop; self.home = home
-        _camera = State(initialValue:Self.view(place))
-    }
-    static func view(_ p: CLLocationCoordinate2D) -> MapCameraPosition {
-        .region(.init(center:p,latitudinalMeters:900,longitudinalMeters:900))
-    }
-    var body: some View {
-        Map(position:$camera,interactionModes:[]) {
-            if let at = spot(shop) { Marker("Shop",systemImage:"fork.knife",coordinate:at).tint(Color.mango) }
-            if let at = spot(home) { Marker("You",systemImage:"house.fill",coordinate:at).tint(Color.pandan) }
-        }.mapStyle(.standard(pointsOfInterest:.excludingAll))
-            .overlay {
-                Scooter().frame(width:64).padding(12).background(Color(hex:0xFFF6E0),in:Circle())
-                    .overlay { Circle().stroke(Color.mango,lineWidth:4) }
-                    .scaleEffect(x:left ? -1 : 1).shadow(radius:5,y:3)
-            }
-            .clipShape(RoundedRectangle(cornerRadius:22))
-            .accessibilityElement(children:.ignore).accessibilityLabel("Map following your rider")
-            .onChange(of:[place.latitude,place.longitude]) { old,new in
-                // Take as long as the last gap between positions, so the rider keeps moving until the next one.
-                let gap = min(10,max(1,Date.now.timeIntervalSince(last)))
-                last = .now
-                if abs(new[1]-old[1]) > 0.00002 { left = new[1] < old[1] }
-                let far = MKMapPoint(place).distance(to:.init(.init(latitude:old[0],longitude:old[1]))) > 3000
-                withAnimation(calm || far ? nil : .linear(duration:gap)) { camera=Self.view(place) }
-            }
     }
 }

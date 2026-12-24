@@ -1,91 +1,72 @@
 package my.foodify.app
 
-import android.content.Intent
-import android.net.Uri
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import my.foodify.core.*
 import my.foodify.core.R
-import kotlin.math.*
 
-/** One order, live. Every scene follows the status the server reports. */
+/** One order, live. A delivery is a map for as long as there is something to follow. */
 @Composable internal fun Tracking(m:Store,o:Order,reorder:()->Unit){
-    val shop=m.shops.find { it.id==o.shop }
-    val name=shop?.name?:o.shop
-    val now=o.stages.indexOf(o.status)
     val touch=LocalHapticFeedback.current
     var last by remember { mutableStateOf(o.status) }
     LaunchedEffect(o.status){
         if(o.status!=last) touch.performHapticFeedback(HapticFeedbackType.LongPress)
         last=o.status
     }
-    Column(Modifier.widthIn(max=650.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement=Arrangement.spacedBy(16.dp)){
-        TextButton({m.go(3)}){Text("‹ Orders",color=palette.ink)}
-        AnimatedContent(o,contentKey={it.status},label="status",
-            transitionSpec={(fadeIn(Motion.settle())+scaleIn(Motion.settle(),.92f)) togetherWith fadeOut(Motion.snap())}){ shown->
-            val (title,detail)=headline(shown,name,shop?.area.orEmpty())
-            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-                Column(Modifier.semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Polite}){
-                    Heading(title)
-                    Text(detail,color=palette.muted)
-                }
-                Box(Modifier.fillMaxWidth().height(270.dp).padding(top=10.dp),contentAlignment=Alignment.Center){ Scene(shown) }
-            }
-        }
-        if(o.status!="Cancelled"){
-            Row(Modifier.clearAndSetSemantics {},horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                o.stages.indices.forEach { k->
-                    val full by animateFloatAsState(if(k<=now) 1f else 0f,Motion.settle(),label="step")
-                    val done=palette.pandan
-                    Box(Modifier.weight(1f).height(7.dp).clip(CircleShape).background(palette.line)
-                        .drawBehind { drawRect(done,size=Size(size.width*full.coerceIn(0f,1f),size.height)) })
-                }
-            }
-            Text("Step ${now+1} of ${o.stages.size} · ${o.status}",fontSize=14.sp,color=palette.muted)
-        }
-        if(o.lat!=null && o.lng!=null){
-            val context=LocalContext.current
-            // shortcut: opens the phone's own map app, embed a map once there is a Google Maps key
-            OutlinedButton({
-                val spot="${o.lat},${o.lng}"
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:$spot?q=$spot(Your+rider)"))) }
-                    .onFailure { m.error="No map app is installed." }
-            },Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("See rider on a map")}
-        }
-        Panel {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Photo(shop?.art?:o.shop,Modifier.size(68.dp,60.dp).clip(RoundedCornerShape(15.dp)))
-                Column {
-                    Text(name,fontWeight=FontWeight.Bold)
-                    Text("#"+o.id.take(8),fontSize=13.sp)
-                }
-            }
-            o.riderName?.let { Text((if(o.riderKind=="walker") "Walker: " else "Rider: ")+it) }
-            Text(o.summary)
-            Text((if(o.pickup) "Pickup" else "Delivery")+" · "+rm(o.total),fontWeight=FontWeight.Bold)
-            Actions(m,o,reorder)
-        }
-        Panel { Together(m.api,o.id,"buyer",o.status,listOfNotNull(Person("staff",name,o.shopPhone),o.riderName?.let { Person("rider",it,o.riderPhone) }),o.rated,o.messages) }
+    val back={ m.tracking=null }
+    AnimatedContent(o.active && !o.pickup && o.from!=null,label="map",transitionSpec={Motion.through()}){ live->
+        if(live) MapSheet({ LiveMap(o.from,o.to,Modifier.fillMaxSize(),o.lat?.let { listOf(it,o.lng!!) },o.riderKind=="walker",o.path,o.road,o.step,o.status=="On the way",it) },
+            { Tool(R.drawable.ic_back,"Orders",floats=true,tap=back) }){ Sheet(m,o,reorder) }
+        else Box(Modifier.widthIn(max=650.dp).statusBarsPadding().navigationBarsPadding()){ Page(back=back){
+            Art(when(o.status){ "Completed"->R.drawable.order_delivered;"Cancelled"->R.drawable.order_cancelled;"Preparing"->R.drawable.shop_kitchen;else->R.drawable.shop_open },
+                Modifier.fillMaxWidth().height(200.dp))
+            Sheet(m,o,reorder)
+        } }
     }
+}
+@Composable private fun Sheet(m:Store,o:Order,reorder:()->Unit){
+    val shop=m.shops.find { it.id==o.shop }
+    val name=shop?.name?:o.shop
+    AnimatedContent(o,contentKey={it.status},label="status",transitionSpec={Motion.through()}){ shown->
+        val (title,detail)=headline(shown,name,shop?.area.orEmpty())
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Polite},verticalArrangement=Arrangement.spacedBy(4.dp)){
+            // The time is what people look for, so it is the largest thing on the page.
+            if(shown.arrive!=null){
+                Text(title,style=Type.strong)
+                Rolling("About "+clock(shown.arrive!!),style=Type.display)
+            } else Text(title,style=Type.title)
+            Text(detail,color=palette.muted)
+        }
+    }
+    if(o.active){
+        val now=o.stages.indexOf(o.status)
+        Column(Modifier.semantics(mergeDescendants=true){},verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Steps(o.stages.size,now)
+            Text("Step ${now+1} of ${o.stages.size}",style=Type.small,color=palette.muted)
+        }
+    }
+    Together(m.api,o.id,"buyer",o.status,listOfNotNull(o.riderName?.let { Person("rider",it,o.riderPhone,o.riderKind=="walker") },Person("staff",name,o.shopPhone)),o.rated,o.messages)
+    HorizontalDivider()
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Photo(shop?.art?:o.shop,Modifier.size(56.dp).clip(Soft))
+        Column(Modifier.weight(1f)){
+            Text("Order #"+o.id.take(8),style=Type.strong)
+            Text(o.summary,color=palette.muted)
+        }
+    }
+    Row { Text(if(o.pickup) "Cash at pickup" else "Cash at the door",Modifier.weight(1f));Text(rm(o.total),style=Type.strong) }
+    var ask by remember { mutableStateOf(false) }
+    if(o.status=="Received") Item(R.drawable.ic_close,"Cancel order",danger=true){ if(!m.busy) ask=true }
+    if(ask && o.status=="Received") Confirm("Cancel this order?","The shop hasn’t accepted it yet, so there is nothing to pay.","Cancel order","Keep order",close={ask=false}){ m.send(o) }
+    if(!o.active) Quiet("Order again",Modifier.fillMaxWidth(),enabled=!m.busy,tap=reorder)
 }
 private fun headline(o:Order,shop:String,area:String)=when(o.status){
     "Received" -> "Order sent" to "Waiting for $shop to accept it."
@@ -95,28 +76,4 @@ private fun headline(o:Order,shop:String,area:String)=when(o.status){
     "On the way" -> "On the way" to "${o.riderName?:shop} is bringing your food."
     "Completed" -> "Enjoy your food" to (if(o.pickup) "Your order was collected." else "Your order was delivered.")
     else -> "Order cancelled" to (o.reason?.let { "$shop declined it: $it. " }.orEmpty()+"There is nothing to pay.")
-}
-/** What the customer can still do with an order. */
-@Composable internal fun Actions(m:Store,o:Order,reorder:()->Unit){
-    if(o.status=="Received") TextButton({m.send(o)},enabled=!m.busy){Text("Cancel order",color=palette.sambal)}
-    // The order's own page has stars for everyone.
-    if(o.status=="Completed" && m.tracking==null) Row {
-        (1..5).forEach { n->
-            IconButton({m.send(o,n)},Modifier.semantics { contentDescription="$n stars" },enabled=!m.busy){
-                Text(if(n<=o.rating) "★" else "☆",Modifier.clearAndSetSemantics {},color=palette.sambal,fontSize=26.sp)
-            }
-        }
-    }
-    if(!o.active || m.tracking==null) OutlinedButton(reorder,enabled=!m.busy){Text("Order again")}
-}
-
-@Composable private fun Scene(o:Order){
-    when(o.status){
-        "Received" -> Drift(R.drawable.shop_open)
-        "Preparing" -> Box { Art(R.drawable.shop_kitchen);Steam() }
-        "Ready" -> Drift(if(o.pickup) R.drawable.shop_open else R.drawable.rider_pickup)
-        "On the way" -> Ride()
-        "Completed" -> Art(R.drawable.order_delivered)
-        else -> Art(R.drawable.order_cancelled)
-    }
 }

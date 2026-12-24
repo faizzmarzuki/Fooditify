@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Foodify map style</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css"><script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<style>body{margin:0;display:grid;grid-template-columns:1fr 1fr;height:100vh;gap:8px;background:#888}</style>
+<div id="map_light"></div><div id="map_dark"></div>
+<script>
+// Browsers pause drawing in a hidden tab, so keep this page in front.
+const route=[[101.6958,3.1577],[101.6989,3.1561],[101.7038,3.1549],[101.7081,3.1556],[101.7123,3.1579]]
+for(const [name,line,edge] of [['map_light','#1A1917','#fff'],['map_dark','#F5F4F2','#141312']]){
+  const map=new maplibregl.Map({container:name,style:'../../android/core/src/main/assets/'+name+'.json',center:[101.704,3.1565],zoom:+(new URLSearchParams(location.search).get('z')||14.2)})
+  map.on('load',()=>{
+    map.addSource('route',{type:'geojson',data:{type:'LineString',coordinates:route}})
+    for(const [id,color,width] of [['edge',edge,9],['route',line,5]]) map.addLayer({id,type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':width}})
+  })
+}
+</script>

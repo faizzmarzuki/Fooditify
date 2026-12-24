@@ -56,6 +56,12 @@ fun span(day:List<String>?)=if(day==null) "Closed" else if(day[0]==day[1]) "Open
     val riderName:String?=null,val riderKind:String="rider",val riderPhone:String="",val shopPhone:String="",
     /** Stars this customer gave, by who got them, and how many chat messages there are. */
     val rated:Map<String,Int> = emptyMap(),val messages:Int=0,
+    /** Where the shop and the customer's door are. */
+    val from:List<Double>?=null,val to:List<Double>?=null,
+    /** The line between them, whether it follows roads, and how far along it the rider is. */
+    val path:List<List<Double>> = emptyList(),val road:Boolean=false,val step:Double?=null,
+    /** About when it gets there, in seconds since 1970. */
+    val arrive:Long?=null,
     /** When the shop expects it to be ready, in seconds since 1970, or why the shop declined it. */
     val due:Long?=null,val reason:String?=null,
     /** Where the rider is. Only sent while the order is on the way. */

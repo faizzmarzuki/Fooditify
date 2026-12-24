@@ -30,6 +30,7 @@ struct Local: Codable {
     var pending: Bag?
 }
 
+enum Place: Hashable { case saved, bag, shop(String) }
 @MainActor final class Store: ObservableObject {
     @Published var local: Local {
         didSet {
@@ -42,10 +43,10 @@ struct Local: Codable {
     @Published var offline = false
     @Published var busy = false
     @Published var error: String?
-    @Published var page = 0
-    @Published var selected: String?
-    /// The order open on the tracking screen.
-    @Published var tracking: String?
+    /// Explore, orders and profile, and what is open on top of the first two.
+    @Published var tab = 0
+    @Published var explore: [Place] = []
+    @Published var orders: [String] = []
     @Published var choosing: Choosing?
     private var revision = 0
     private var seen = ""
@@ -69,7 +70,7 @@ struct Local: Codable {
     var discount: Int { bag.promo == "FEAST5" && subtotal >= 2500 ? 500 : 0 }
     var total: Int { subtotal + fee - discount }
     func change(_ s: Shop, _ p: Pick, _ delta: Int) {
-        guard local.pending == nil else { page = 2; selected = nil; return }
+        guard local.pending == nil else { openBag(); return }
         guard bag.qty.isEmpty || bag.shop == s.id else {
             error = "Your bag is from another restaurant. Clear it first or finish checkout."
             return
@@ -85,21 +86,24 @@ struct Local: Codable {
     }
     /// Changes a line's choices. It joins a line that already has the same ones.
     func edit(_ s: Shop, _ line: String, _ p: Pick, _ n: Int) {
-        guard local.pending == nil else { page = 2; selected = nil; return }
+        guard local.pending == nil else { openBag(); return }
         local.bag.qty[line] = nil
         local.bag.picks?[line] = nil
         change(s,p,n)
     }
     func replace(_ order: Order? = nil) {
-        guard local.pending == nil else { page = 2; return }
-        tracking = nil
+        guard local.pending == nil else { openBag(); return }
         var b = bag
         b.qty = order?.qty ?? [:]; b.picks = order?.picks
         b.shop = order?.shop ?? ""
         b.note = ""; b.promo = order == nil ? "" : bag.promo; b.id = UUID().uuidString
         local.bag = b
         prune()
-        page = 2
+        openBag()
+    }
+    func openBag() {
+        tab = 0
+        if explore.last != .bag { explore.append(.bag) }
     }
     /// Takes out dishes and choices the shop no longer sells, which the bag could not show or remove.
     private func prune() {
@@ -141,9 +145,9 @@ struct Local: Codable {
         let placed = local.pending?.id
         local.pending = nil
         replace()
-        tracking = placed
-        selected = nil
-        page = 3
+        explore = []
+        tab = 1
+        orders = placed.map { [$0] } ?? []
     }
     /// Finds the address with the phone's own lookup.
     // shortcut: trusts the first match, let the customer move a pin before real orders

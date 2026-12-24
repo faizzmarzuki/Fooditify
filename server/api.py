@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.request
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,12 +20,17 @@ MENU = ROOT.parent / 'android/core/src/main/assets/menu.json'
 DB = os.getenv('FOODIFY_DB', str(ROOT / 'foodify.sqlite'))
 ADMIN = os.getenv('FOODIFY_ADMIN') or secrets.token_urlsafe(32)
 SHOPS = {s['id']: s for s in json.loads(MENU.read_text())}
+# An OSRM server, for example http://127.0.0.1:5000. It learns where customers live, so run our own and never a public one.
+ROUTES = os.getenv('FOODIFY_ROUTES', '')
 HOLD = 25
 TRIES = 5
 changed = threading.Condition()
 changes = 0
 # Pay in sen: a base that covers the first metres, then so much for each further km. Nobody is offered more than `far` km.
 RATES = dict(rider=dict(base=500, free=2, km=80, far=12), walker=dict(base=400, free=.5, km=150, far=1.5))
+# km/h from door to door, with lights and parking.
+# shortcut: one guess for the whole city, use real trip times once there are some
+SPEED = dict(rider=22, walker=4.5)
 # What each must have approved before going online, and whether it runs out.
 PAPERS = dict(rider=dict(ic=False, selfie=False, licence=True, roadtax=True, insurance=True),
               walker=dict(ic=False, selfie=False))
@@ -92,6 +98,34 @@ def distance(a, b):
     (y1, x1), (y2, x2) = ([math.radians(n) for n in p] for p in (a, b))
     h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
     return round(6371 * 2 * math.asin(math.sqrt(h)) * 1.3, 1)
+
+
+def path_to(a, b):
+    """The way from a to b: road km, the line to draw as [lat, lng] points, and whether it follows roads."""
+    if ROUTES:
+        try:
+            with urllib.request.urlopen(f'{ROUTES}/route/v1/driving/{a[1]},{a[0]};{b[1]},{b[0]}?overview=full&geometries=geojson', timeout=3) as reply:
+                best = json.load(reply)['routes'][0]
+            return dict(km=round(best['distance'] / 1000, 1), road=True,
+                        path=[[round(y, 5), round(x, 5)] for x, y in best['geometry']['coordinates']])
+        except (OSError, ValueError, LookupError):
+            pass  # An order never fails because of the map.
+    # A gentle arc, which nobody mistakes for the way to drive.
+    y, x = (a[0] + b[0]) / 2 + abs(b[1] - a[1]) * .25, (a[1] + b[1]) / 2 - (b[0] - a[0]) * .25 * (1 if b[1] >= a[1] else -1)
+    return dict(km=distance(a, b), road=False, path=[
+        [round((1 - t) ** 2 * a[k] + 2 * t * (1 - t) * (y, x)[k] + t * t * b[k], 5) for k in (0, 1)] for t in (n / 24 for n in range(25))])
+
+
+def along(path, at):
+    """How far along the path someone is: a point number plus part of the way to the next. None when they are off it."""
+    wide = math.cos(math.radians(at[0]))
+    flat = [((x - at[1]) * wide * 111.3, (y - at[0]) * 111.3) for y, x in path]
+    best = (.1, None)
+    for n, ((x, y), (u, v)) in enumerate(zip(flat, flat[1:])):
+        dx, dy = u - x, v - y
+        part = min(1, max(0, -(x * dx + y * dy) / ((dx * dx + dy * dy) or 1)))
+        best = min(best, (math.hypot(x + part * dx, y + part * dy), round(n + part, 3)), key=lambda b: b[0])
+    return best[1]
 
 
 def pay(kind, km):
@@ -236,7 +270,7 @@ def line(item, pick, n):
     return dict(qty=n, name=item['name'], chosen=chosen, note=' '.join(note.split())), price
 
 
-def checkout(body, shop):
+def checkout(body, shop, way):
     qty = body['qty']
     require(isinstance(qty, dict) and qty and all(
         type(n) is int and 1 <= n <= 20 for n in qty.values()), 'Check quantities')
@@ -271,10 +305,9 @@ def checkout(body, shop):
     if not body['pickup']:
         home = SHOPS[shop['id']]
         place['from'] = [home['lat'], home['lng']]
-        if body.get('to'):  # Null when the phone could not place the address.
-            km = distance(place['from'], spot(body['to']))
-            require(km <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
-            place.update(to=body['to'], km=km)
+        if way:
+            require(way['km'] <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
+            place.update(way, to=body['to'])
     return dict(fields, **place, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
                 promo=body['promo'], total=total, status='Received', rating=0,
                 picks=picks, lines=list(lines),
@@ -319,10 +352,10 @@ def view(db, order, role):
         seen.pop('lines', None)
         seen.pop('picks', None)
     if role == 'rider' and order['status'] == 'Completed':
-        for k in ('name', 'phone', 'address', 'note', 'to'):
+        for k in ('name', 'phone', 'address', 'note', 'to', 'path'):
             seen.pop(k, None)
     if role == 'staff' and not live:
-        for k in ('phone', 'address', 'to'):
+        for k in ('phone', 'address', 'to', 'path'):
             seen.pop(k, None)
     if role != 'rider' and order.get('rider'):
         rider = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (order['rider'],)).fetchone()[0])
@@ -332,6 +365,14 @@ def view(db, order, role):
         # The shop also follows the rider coming to collect.
         if (order['status'] == 'On the way' or role == 'staff' and live) and 'lat' in rider:
             seen.update(lat=rider['lat'], lng=rider['lng'])
+            if order['status'] == 'On the way' and order.get('road'):
+                seen['step'] = along(order['path'], [rider['lat'], rider['lng']])
+    if role == 'buyer' and 'km' in order and order['status'] in STEPS[1:4]:
+        # To the next five minutes, so it stays steady. More would sound surer than it is.
+        going = order['status'] == 'On the way'
+        km = distance([seen['lat'], seen['lng']], order['to']) if going and 'lat' in seen else order['km']
+        start = time.time() if going else max(time.time(), order.get('due') or 0)
+        seen['arrive'] = math.ceil((start + km / SPEED[seen.get('riderKind', 'rider')] * 3600 + 120) / 300) * 300
     return seen
 
 
@@ -388,7 +429,7 @@ def ride(db, route, rider, body):
         return person(me)
     if route == 'GET /offers':
         # No customer details until the rider accepts.
-        return [dict({k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}, photo=front(db, o['shop']),
+        return [dict({k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}, photo=front(db, o['shop']), **{'from': o.get('from')},
                      km=o.get('km'), pay=pay(me.get('kind', 'rider'), o.get('km', 0)))
                 for o in (json.loads(r[0]) for r in db.execute('SELECT data FROM orders ORDER BY rowid'))
                 if waiting(o, me)] if me['online'] else []
@@ -458,6 +499,11 @@ def handle(db, route, key, body):
     require(re.fullmatch('[a-zA-Z0-9_-]{32,128}', key), 'Access denied')
     owner = digest(key)
     admin = secrets.compare_digest(key, ADMIN)
+    way = None
+    # Looked up before the database is locked. Null when the phone could not place the address.
+    if route == 'POST /orders' and body.get('to') and not body['pickup']:
+        home = SHOPS[body['shop']]
+        way = path_to([home['lat'], home['lng']], spot(body['to']))
     if route.startswith('POST '):
         db.execute('BEGIN IMMEDIATE')
     seller = db.execute('SELECT id FROM shops WHERE seller=?', (owner,)).fetchone()
@@ -595,7 +641,7 @@ def handle(db, route, key, body):
         if old:
             require(old[0] == owner and old[2] == req, 'Order changed. Check order history.')
             return view(db, json.loads(old[1]), role)
-        order = checkout(body, shop)
+        order = checkout(body, shop, way)
         db.execute('INSERT INTO orders VALUES(?,?,?,?,?)', (oid, owner, sid, json.dumps(order), req))
         return view(db, order, role)
     require(route in ('POST /update', 'POST /release'), 'Unknown route')

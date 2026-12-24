@@ -1,5 +1,6 @@
 import base64
 import api
+import io
 import tempfile
 import time
 import unittest
@@ -226,6 +227,45 @@ class Orders(unittest.TestCase):
                 self.assertEqual(api.pay(kind, km), sen, (kind, km))
         # One hundredth of a degree north is 1.11 km, or 1.4 km by road.
         self.assertEqual(api.distance([3.14, 101.7], [3.15, 101.7]), 1.4)
+
+    def test_route(self):
+        home = api.SHOPS['burger']
+        a, b = [home['lat'], home['lng']], [home['lat'] + .02, home['lng'] + .01]
+        rider, line = self.rider(), [a, [a[0] + .02, a[1]], b]
+
+        def carried():
+            oid = self.cooking(to=b)
+            self.call('accept', dict(id=oid), rider)
+            self.call('update', dict(id=oid, status='Ready'), self.seller)
+            code = next(o['code'] for o in self.call('orders', user=self.seller) if o['id'] == oid)
+            self.call('update', dict(id=oid, status='On the way', code=code), rider)
+            return oid
+
+        def seen(user):
+            return next(o for o in self.call('orders', user=user) if o['id'] == oid)
+        oid = carried()  # Without a routing server the line is an arc, so nobody is placed on it.
+        self.call('shift', dict(lat=a[0], lng=a[1]), rider)
+        far = seen(self.user)
+        self.assertEqual((far['path'][0], far['path'][-1], far['road'], 'step' in far), ([round(n, 5) for n in a], [round(n, 5) for n in b], False, False))
+        self.call('shift', dict(lat=b[0], lng=b[1]), rider)
+        near = seen(self.user)
+        self.assertTrue(time.time() < near['arrive'] <= far['arrive'] and near['arrive'] % 300 == 0)
+        self.call('update', dict(id=oid, status='Completed'), rider)
+        self.assertIn('path', seen(self.user))
+        for user in (rider, self.seller):  # The line ends at the customer's door.
+            self.assertFalse({'to', 'path'} & set(seen(user)))
+
+        reply = json.dumps(dict(routes=[dict(distance=3310, geometry=dict(coordinates=[[x, y] for y, x in line]))])).encode()
+        with patch.object(api, 'ROUTES', 'http://roads'), patch('urllib.request.urlopen', return_value=io.BytesIO(reply)):
+            oid = carried()
+        self.assertEqual((seen(self.user)['km'], seen(self.user)['road']), (3.3, True))
+        for place, step in (([a[0] + .01, a[1] + .0002], .5), (b, 2), ([a[0] + .01, a[1] - .002], None)):
+            self.call('shift', dict(lat=place[0], lng=place[1]), rider)
+            self.assertEqual(seen(self.user)['step'], step)
+        self.call('update', dict(id=oid, status='Completed'), rider)
+        with patch.object(api, 'ROUTES', 'http://roads'), patch('urllib.request.urlopen', side_effect=OSError):
+            oid = self.cooking(to=b)
+        self.assertFalse(seen(self.user)['road'])
 
     def test_walker_and_rider(self):
         home = api.SHOPS['burger']

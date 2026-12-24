@@ -1,11 +1,13 @@
 import SwiftUI
-import MapKit
 import ImageIO
 
 /// Someone else on an order: buyer, staff or rider. The phone is empty once the order ends.
 struct Person: Identifiable, Equatable {
     let who, name, phone: String
+    var walks = false
     var id: String { who }
+    var role: String { who == "rider" ? walks ? "Delivers on foot" : "Rider" : who == "staff" ? "Restaurant" : "Customer" }
+    var icon: String { who == "rider" ? walks ? "figure.walk" : "scooter" : who == "staff" ? "storefront.fill" : "person.fill" }
 }
 struct Said: Codable, Identifiable, Equatable { let id, who, text: String; let at: Double }
 
@@ -18,7 +20,7 @@ private extension API {
     }
 }
 
-/// Chat and calls while an order is live, then stars. Reports work at any time.
+/// Everyone else on an order: call or chat while it is live, then stars. Reports work at any time.
 struct Together: View {
     let api: API
     let id, me, status: String
@@ -33,30 +35,31 @@ struct Together: View {
     @Environment(\.openURL) private var open
     private var live: Bool { status != "Completed" && status != "Cancelled" }
     var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            if live {
-                Quiet(label:messages > read ? "Chat · \(messages-read) new" : "Chat") { chat = true }
-                ForEach(people.filter { !$0.phone.isEmpty }) { p in
-                    Quiet(label:"Call "+p.name) {
-                        guard let url = URL(string:"tel:"+p.phone) else { return }
-                        open(url) { if !$0 { problem = "This device can’t make calls." } }
+        VStack(alignment:.leading,spacing:16) {
+            ForEach(people) { p in
+                VStack(alignment:.leading,spacing:4) {
+                    HStack(spacing:12) {
+                        Image(systemName:p.icon).font(.system(size:18,weight:.semibold)).foregroundStyle(p.who == "rider" ? Color.onMango : .ink)
+                            .frame(width:48,height:48).background(p.who == "rider" ? Color.mango : .fill,in:Circle()).accessibilityHidden(true)
+                        VStack(alignment:.leading,spacing:0) {
+                            Text(p.name).font(.strong)
+                            Text(p.role).font(.small).foregroundStyle(Color.muted)
+                        }.accessibilityElement(children:.combine)
+                        Spacer(minLength:0)
+                        if live && !p.phone.isEmpty {
+                            Tool(icon:"phone.fill",label:"Call "+p.name) {
+                                guard let url = URL(string:"tel:"+p.phone) else { return }
+                                open(url) { if !$0 { problem = "This device can’t make calls." } }
+                            }
+                        }
                     }
+                    if status == "Completed" { Stars(given:stars(p),label:{ "\($0) stars for \(p.name)" }) { rate(p,$0) } }
                 }
             }
-            if status == "Completed" {
-                ForEach(people) { p in
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("Rate "+p.name).bold()
-                        HStack { ForEach(1...5,id:\.self) { n in
-                            Button(n <= stars(p) ? "★" : "☆") { rate(p,n) }
-                                .font(.title).foregroundStyle(Color.sambal).buttonStyle(Press()).frame(minWidth:44,minHeight:44)
-                                .accessibilityLabel("\(n) stars for \(p.name)").accessibilityAddTraits(n == stars(p) ? .isSelected : [])
-                        } }
-                    }
-                }
-            }
-            if let problem { Text(problem).bold().foregroundStyle(Color.sambal) }
-            Button("Report a problem") { report = true }.foregroundStyle(Color.muted).frame(minHeight:48)
+            // One chat for everyone on the order.
+            if live { Quiet(label:messages > read ? "Chat · \(messages-read) new" : "Chat",icon:"bubble.left.fill") { chat = true } }
+            if problem != nil { Problem(error:problem) }
+            Item(icon:"flag",title:"Report a problem") { report = true }
         }
         .frame(maxWidth:.infinity,alignment:.leading)
         .onChange(of:live) { _,on in if !on { chat = false } }
@@ -86,28 +89,33 @@ private struct Chat: View {
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Text("Chat").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Close") { dismiss() }.frame(minHeight:44)
-            }
-            Text("Everyone on this order sees these messages. The chat closes when the order ends.").foregroundStyle(Color.muted)
+        let ready = !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !busy
+        VStack(spacing:0) {
+            HStack(spacing:12) {
+                VStack(alignment:.leading,spacing:2) {
+                    Heading("Chat")
+                    Text("Everyone on this order can read this. It closes when the order ends.").font(.small).foregroundStyle(Color.muted)
+                }
+                Spacer(minLength:0)
+                Tool(icon:"xmark",label:"Close") { dismiss() }
+            }.padding(16)
+            Divider()
             ScrollView {
                 VStack(spacing:8) {
                     if said?.isEmpty == true { Text("No messages yet.").foregroundStyle(Color.muted) }
-                    ForEach(said ?? []) { bubble($0) }
-                }.frame(maxWidth:.infinity)
-            }.defaultScrollAnchor(.bottom)
-            if let problem { Text(problem).bold().foregroundStyle(Color.sambal) }
+                    ForEach(said ?? []) { bubble($0).transition(.opacity) }
+                }.padding(16).frame(maxWidth:.infinity).animation(Motion.move,value:said)
+            }.defaultScrollAnchor(.bottom).scrollDismissesKeyboard(.interactively)
+            Problem(error:problem).padding(.horizontal,16)
             HStack(spacing:8) {
-                TextField("Message",text:$text,axis:.vertical).lineLimit(1...4).modifier(Entry())
-                    .onChange(of:text) { if text.count > 500 { text = String(text.prefix(500)) } }
-                Button("Send",action:post).bold().foregroundStyle(Color.onMango).padding(.horizontal,18).frame(minHeight:52)
-                    .background(Color.mango,in:Capsule()).buttonStyle(Press()).disabled(blank || busy).opacity(blank || busy ? 0.45 : 1)
-            }
+                Entry(label:"Message",text:$text,lines:4,most:500)
+                Button(action:post) {
+                    Image(systemName:"arrow.up").font(.system(size:20,weight:.bold)).foregroundStyle(ready ? Color.onMango : .muted)
+                        .frame(width:56,height:56).background(ready ? Color.mango : .fill,in:Circle())
+                }.buttonStyle(Press()).disabled(!ready).accessibilityLabel("Send").animation(Motion.fade,value:ready)
+            }.padding(.horizontal,16).padding(.vertical,8)
         }
-        .padding(18).frame(minWidth:320,minHeight:420).foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain)
+        .app().presentationDragIndicator(.visible)
         .task {
             var seen = ""
             while !Task.isCancelled {
@@ -122,7 +130,6 @@ private struct Chat: View {
             }
         }
     }
-    private var blank: Bool { text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     private func post() {
         busy = true
         Task {
@@ -133,14 +140,11 @@ private struct Chat: View {
     }
     private func bubble(_ s: Said) -> some View {
         let mine = s.who == me
-        return VStack(alignment:.leading,spacing:2) {
-            Text((mine ? "You" : people.first { $0.who == s.who }?.name ?? "Earlier rider")+" · "+clock(s.at)).font(.caption.bold())
-            Text(s.text)
-        }
-        .foregroundStyle(mine ? Color.onMango : Color.ink).padding(.horizontal,14).padding(.vertical,10)
-        .background(mine ? Color.mango : Color.cream,in:RoundedRectangle(cornerRadius:18))
-        .frame(maxWidth:300,alignment:mine ? .trailing : .leading).frame(maxWidth:.infinity,alignment:mine ? .trailing : .leading)
-        .accessibilityElement(children:.combine)
+        return VStack(alignment:mine ? .trailing : .leading,spacing:2) {
+            Text((mine ? "You" : people.first { $0.who == s.who }?.name ?? "Earlier rider")+"  ·  "+clock(s.at)).font(.small).foregroundStyle(Color.muted)
+            Text(s.text).foregroundStyle(mine ? Color.surface : .ink).padding(.horizontal,14).padding(.vertical,10).background(mine ? Color.ink : .fill,in:round)
+                .frame(maxWidth:300,alignment:mine ? .trailing : .leading)
+        }.frame(maxWidth:.infinity,alignment:mine ? .trailing : .leading).accessibilityElement(children:.combine)
     }
 }
 
@@ -155,47 +159,46 @@ private struct Report: View {
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
+        Page {
             Title(title:sent ? "Report sent" : "Report a problem",
-                  detail:sent ? "Foodify will look into it. In danger, call 999." : "Only Foodify sees this. In danger, call 999.")
+                  detail:sent ? "Foodify will look into it. In danger, call 999." : "Only Foodify sees this. In danger, call 999.").padding(.top,16)
             if !sent {
-                Picker("Who is it about?",selection:$who) { ForEach(people) { Text($0.name).tag($0.who) } }.pickerStyle(.segmented)
-                TextField("What happened?",text:$text,axis:.vertical).lineLimit(3...6).modifier(Entry())
-                if let problem { Text(problem).bold().foregroundStyle(Color.sambal) }
-                Big(label:"Send report",enabled:!busy && !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) {
+                VStack(spacing:0) { ForEach(people) { p in Option(name:p.name,on:who == p.who,one:true) { who = p.who } } }
+                Entry(label:"What happened?",text:$text,lines:4,most:500)
+            }
+        } controls: {
+            Problem(error:problem)
+            if sent { Big(label:"Done") { dismiss() } } else {
+                Big(label:"Send report",enabled:!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,busy:busy) {
                     busy = true
                     Task {
-                        problem = await api.attempt("report",["id":id,"who":who,"text":String(text.prefix(500))])
+                        problem = await api.attempt("report",["id":id,"who":who,"text":text])
                         sent = problem == nil; busy = false
                     }
                 }
+                Plain(label:"Cancel") { dismiss() }
             }
-            Quiet(label:sent ? "Done" : "Cancel") { dismiss() }
-            Spacer(minLength:0)
         }
-        .padding(18).frame(minWidth:320).foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain)
-        .onAppear { if who.isEmpty { who = people.first?.who ?? "" } }
-        .presentationDetents([.medium,.large])
+        .app().onAppear { if who.isEmpty { who = people.first?.who ?? "" } }
+        .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
 }
-
-func spot(_ at: [Double]?) -> CLLocationCoordinate2D? { at.flatMap { $0.count == 2 ? .init(latitude:$0[0],longitude:$0[1]) : nil } }
-/// The shop, the customer's door and the rider, all in view.
-struct RouteMap: View {
-    let shop, home: [Double]?
-    var rider: [Double]? = nil
-    /// Shows this phone's own position, for the rider.
-    var own = false
-    @State private var camera = MapCameraPosition.automatic
+/// One of a list to pick from: just one of them, or any.
+struct Option: View {
+    let name: String
+    var price = ""
+    let on, one: Bool
+    let tap: () -> Void
     var body: some View {
-        Map(position:$camera) {
-            if let shop = spot(shop) { Marker("Shop",systemImage:"fork.knife",coordinate:shop).tint(Color.mango) }
-            if let home = spot(home) { Marker("Customer",systemImage:"house.fill",coordinate:home).tint(Color.pandan) }
-            if let rider = spot(rider) { Marker("Rider",systemImage:"bicycle",coordinate:rider).tint(Color.sambal) }
-            if own { UserAnnotation() }
-        }
-        .mapStyle(.standard(pointsOfInterest:.excludingAll)).frame(height:240).clipShape(RoundedRectangle(cornerRadius:22))
-        .accessibilityLabel("Map of this delivery")
+        Button(action:tap) {
+            HStack(spacing:12) {
+                Image(systemName:one ? on ? "largecircle.fill.circle" : "circle" : on ? "checkmark.square.fill" : "square")
+                    .font(.title2).foregroundStyle(on ? Color.ink : .muted).contentTransition(.symbolEffect(.replace))
+                Text(name).multilineTextAlignment(.leading)
+                Spacer(minLength:0)
+                Text(price)
+            }.frame(minHeight:50).contentShape(Rectangle())
+        }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : []).sensoryFeedback(.selection,trigger:on)
     }
 }
 

@@ -7,15 +7,13 @@ import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import kotlinx.coroutines.*
@@ -23,7 +21,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /** Someone else on an order: buyer, staff or rider. The phone is empty once the order ends. */
-data class Person(val who:String,val name:String,val phone:String)
+data class Person(val who:String,val name:String,val phone:String,val walks:Boolean=false){
+    val role get()=when(who){ "rider"->if(walks) "Delivers on foot" else "Rider";"staff"->"Restaurant";else->"Customer" }
+    val icon get()=when(who){ "rider"->if(walks) R.drawable.ic_walker else R.drawable.ic_rider;"staff"->R.drawable.ic_shop;else->R.drawable.ic_person }
+}
 @Serializable data class Said(val id:String,val who:String,val text:String,val at:Long)
 
 /** Runs one request and gives back what went wrong, or null. */
@@ -33,7 +34,7 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
     catch(e:CancellationException){ throw e }
     catch(_:Exception){ "Couldn’t reach Foodify. Check your signal and try again." }
 
-/** Chat and calls while an order is live, then stars. Reports work at any time. */
+/** Everyone else on an order: call or chat while it is live, then stars. Reports work at any time. */
 @Composable fun Together(api:Api,id:String,me:String,status:String,people:List<Person>,rated:Map<String,Int>,messages:Int){
     if(people.isEmpty()) return
     val live=status!="Completed" && status!="Cancelled"
@@ -45,27 +46,30 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
     var problem by remember { mutableStateOf<String?>(null) }
     var given by remember(rated){ mutableStateOf(rated) }
     LaunchedEffect(chat,messages){ if(chat) read=messages }
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-        if(live) FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet(if(messages>read) "Chat · ${messages-read} new" else "Chat"){ chat=true }
-            people.filter { it.phone!="" }.forEach { p-> Quiet("Call ${p.name}"){
-                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+p.phone))) }.onFailure { problem="This device can’t make calls." }
-            } }
-        }
-        if(status=="Completed") people.forEach { p-> Column {
-            Text("Rate ${p.name}",fontWeight=FontWeight.Bold)
-            Row { (1..5).forEach { n->
-                IconButton({
+    Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
+        people.forEach { p->
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(48.dp).background(if(p.who=="rider") Mango else palette.fill,CircleShape),Alignment.Center){ Glyph(p.icon,if(p.who=="rider") OnMango else palette.ink) }
+                    Column(Modifier.weight(1f).semantics(mergeDescendants=true){}){
+                        Text(p.name,style=Type.strong)
+                        Text(p.role,color=palette.muted,style=Type.small)
+                    }
+                    if(live && p.phone!="") Tool(R.drawable.ic_call,"Call ${p.name}"){
+                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+p.phone))) }.onFailure { problem="This device can’t make calls." }
+                    }
+                }
+                if(status=="Completed") Stars(given[p.who]?:0,{ "$it stars for ${p.name}" }){ n->
                     val before=given
                     given=given+(p.who to n)
                     scope.launch { problem=api.attempt("rate"){ put("id",id);put("who",p.who);put("stars",n) }?.also { given=before } }
-                },Modifier.semantics { contentDescription="$n stars for ${p.name}";selected=n==given[p.who] }){
-                    Text(if(n<=(given[p.who]?:0)) "★" else "☆",Modifier.clearAndSetSemantics {},color=palette.sambal,fontSize=26.sp)
                 }
-            } }
-        } }
-        problem?.let { Text(it,Modifier.semantics { liveRegion=LiveRegionMode.Assertive },color=palette.sambal,fontWeight=FontWeight.Bold) }
-        TextButton({report=true},Modifier.heightIn(min=48.dp)){Text("Report a problem",color=palette.muted,fontSize=16.sp)}
+            }
+        }
+        // One chat for everyone on the order.
+        if(live) Quiet(if(messages>read) "Chat · ${messages-read} new" else "Chat",Modifier.fillMaxWidth(),R.drawable.ic_chat){ chat=true }
+        Problem(problem)
+        Item(R.drawable.ic_flag,"Report a problem"){ report=true }
     }
     if(chat && live) Chat(api,id,me,people){ chat=false }
     if(report) Report(api,id,people){ report=false }
@@ -91,39 +95,41 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
         }
     }
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){ Surface(Modifier.fillMaxSize()){
-        Column(Modifier.safeDrawingPadding().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Text("Chat",Modifier.weight(1f).semantics { heading() },fontSize=28.sp,fontWeight=FontWeight.ExtraBold)
-                TextButton(close,Modifier.heightIn(min=48.dp)){Text("Close",color=palette.ink,fontSize=16.sp)}
+        Column(Modifier.safeDrawingPadding()){
+            Row(Modifier.padding(16.dp,8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.weight(1f)){
+                    Heading("Chat")
+                    Text("Everyone on this order can read this. It closes when the order ends.",color=palette.muted,style=Type.small)
+                }
+                Tool(R.drawable.ic_close,"Close",tap=close)
             }
-            Text("Everyone on this order sees these messages. The chat closes when the order ends.",color=palette.muted)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(),reverseLayout=true,verticalArrangement=Arrangement.spacedBy(8.dp)){
-                items(said.orEmpty().reversed(),{it.id}){ s-> Bubble(s,s.who==me,people.find { it.who==s.who }?.name) }
+            HorizontalDivider()
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(16.dp),reverseLayout=true,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                items(said.orEmpty().reversed(),{it.id}){ s-> Bubble(s,s.who==me,people.find { it.who==s.who }?.name,Modifier.animateItem(Motion.fade(),Motion.move(),null)) }
                 if(said?.isEmpty()==true) item("empty"){ Text("No messages yet.",color=palette.muted) }
             }
-            problem?.let { Text(it,Modifier.semantics { liveRegion=LiveRegionMode.Assertive },color=palette.sambal,fontWeight=FontWeight.Bold) }
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Box(Modifier.weight(1f)){ Entry("Message",text,LocalTextStyle.current,KeyboardOptions.Default){ text=it.take(500) } }
-                Button({
-                    busy=true
-                    scope.launch {
-                        problem=api.attempt("chat"){ put("id",id);put("message",message);put("text",text) }
-                        if(problem==null){ text="";message=java.util.UUID.randomUUID().toString() }
-                        busy=false
-                    }
-                },Modifier.heightIn(min=56.dp),text.isNotBlank() && !busy){Text("Send",fontWeight=FontWeight.Bold)}
+            Column(Modifier.padding(16.dp,8.dp)){
+                Problem(problem)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Box(Modifier.weight(1f)){ Entry("Message",text,lines=4){ text=it.take(500) } }
+                    val ready=text.isNotBlank() && !busy
+                    FilledIconButton({
+                        busy=true
+                        scope.launch {
+                            problem=api.attempt("chat"){ put("id",id);put("message",message);put("text",text) }
+                            if(problem==null){ text="";message=java.util.UUID.randomUUID().toString() }
+                            busy=false
+                        }
+                    },Modifier.size(56.dp).semantics { contentDescription="Send" },ready,colors=IconButtonDefaults.filledIconButtonColors(Mango,OnMango,palette.fill,palette.muted)){ Glyph(R.drawable.ic_forward) }
+                }
             }
         }
     } }
 }
-@Composable private fun Bubble(s:Said,mine:Boolean,name:String?){
-    Box(Modifier.fillMaxWidth(),contentAlignment=if(mine) Alignment.CenterEnd else Alignment.CenterStart){
-        Column(Modifier.widthIn(max=300.dp).background(if(mine) Mango else palette.cream,RoundedCornerShape(18.dp)).padding(14.dp,10.dp)
-            .semantics(mergeDescendants=true){}){
-            val ink=if(mine) OnMango else palette.ink
-            Text((if(mine) "You" else name?:"Earlier rider")+" · "+clock(s.at),color=ink,fontSize=13.sp,fontWeight=FontWeight.Bold)
-            Text(s.text,color=ink)
-        }
+@Composable private fun Bubble(s:Said,mine:Boolean,name:String?,modifier:Modifier){
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants=true){},horizontalAlignment=if(mine) Alignment.End else Alignment.Start,verticalArrangement=Arrangement.spacedBy(2.dp)){
+        Text((if(mine) "You" else name?:"Earlier rider")+"  ·  "+clock(s.at),color=palette.muted,style=Type.small)
+        Text(s.text,Modifier.widthIn(max=300.dp).background(if(mine) palette.ink else palette.fill,Round).padding(14.dp,10.dp),color=if(mine) palette.surface else palette.ink)
     }
 }
 @Composable private fun Report(api:Api,id:String,people:List<Person>,close:()->Unit){
@@ -135,22 +141,22 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
     var problem by remember { mutableStateOf<String?>(null) }
     AlertDialog(close,title={Text(if(sent) "Report sent" else "Report a problem")},text={
         if(sent) Text("Foodify will look into it. In danger, call 999.")
-        else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Only Foodify sees this. In danger, call 999.")
+        else Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Only Foodify sees this. In danger, call 999.",color=palette.muted)
             people.forEach { p-> Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.RadioButton){ who=p.who }
                 .semantics(mergeDescendants=true){ selected=who==p.who },verticalAlignment=Alignment.CenterVertically){
-                RadioButton(who==p.who,null);Text(p.name,Modifier.padding(start=10.dp))
+                RadioButton(who==p.who,null,colors=RadioButtonDefaults.colors(palette.ink));Text(p.name,Modifier.padding(start=12.dp))
             } }
-            Entry("What happened?",text,LocalTextStyle.current,KeyboardOptions.Default){ text=it.take(500) }
-            problem?.let { Text(it,color=palette.sambal,fontWeight=FontWeight.Bold) }
+            Entry("What happened?",text,lines=4){ text=it.take(500) }
+            Problem(problem)
         }
     },confirmButton={
-        if(sent) TextButton(close){Text("Done",color=palette.ink)}
-        else TextButton({
+        if(sent) Plain("Done",tap=close)
+        else Plain("Send report",danger=true,enabled=text.isNotBlank() && !busy){
             busy=true
             scope.launch { problem=api.attempt("report"){ put("id",id);put("who",who);put("text",text) };sent=problem==null;busy=false }
-        },enabled=text.isNotBlank() && !busy){Text("Send report",color=palette.sambal)}
-    },dismissButton={ if(!sent) TextButton(close){Text("Cancel",color=palette.ink)} })
+        }
+    },dismissButton={ if(!sent) Plain("Cancel",tap=close) })
 }
 
 /** Small enough to load fast. Saving it again also drops the place the photo was taken. */

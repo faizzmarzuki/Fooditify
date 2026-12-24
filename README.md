@@ -12,22 +12,22 @@ The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTO
 | iOS | `ios/Customer` | `ios/Shop` | `ios/Rider` | `ios/Core` |
 | App ID | `my.foodify.app` | `my.foodify.shop` | `my.foodify.rider` | |
 
-The shared folders hold models, networking, colors, springs, controls and artwork. iOS also bundles the menu and photos from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`; edit that and rerun it, not the exported files.
+The shared folders hold models, networking, colors, type, motion, controls, the map and artwork. iOS also bundles the menu, photos and map style from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`; edit that and rerun it, not the exported files.
 
 ## Customer navigation and preview
 
-The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. While the order is on the way, iOS shows the rider on Apple's map. Android shows a riding scene and a button that opens the rider's position in the phone's map app.
+The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. A live delivery fills the screen with Foodify's own map, under a sheet with the arrival time, the people on the order and its details.
 
-**Foodify-tour.html** beside this folder shows six SwiftUI renders from before the mango redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
+**Foodify-tour.html** beside this folder shows six SwiftUI renders from before the redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
 Both clients use the curved Foodify wordmark in the profile. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/core/src/main/res/drawable-nodpi/`.
 
-SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular material on earlier releases. Android uses Material 3 1.5.0, expressive motion, a short navigation bar and an extended floating bag button.
+Navigation, tab bars, switches and dialogs are each platform's own, so iOS 26 and later show Liquid Glass there and Android uses Material 3 1.5.0. Everything else follows the tokens in [MILESTONE.md](MILESTONE.md#brand). Icons are SF Symbols on iOS and [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0) on Android.
 
 ## Try an order on this Mac
 
 1. Double-click **Start Foodify.command** or run `python3 server/api.py` from this directory. Keep Terminal open. It prints a temporary admin key. Use Control-C to stop.
-2. Run `ios/preview.sh Customer` and open the app in `build/`. If a previous preview is running, quit it first. The preview uses the iOS views compiled for Apple Silicon macOS. `Shop` and `Rider` work the same way. **Foodify Preview.app** next to this folder is an older build without the redesign.
+2. Run the customer app on an iOS simulator or Android emulator (see [Mobile builds](#mobile-builds)). **Foodify Preview.app** next to this folder is an older build without the redesign.
 3. Tap the **FEAST5** promotion, open **Stack & Co.**, add one burger (tap **+**, then **Add**, with no extras) and one fries. Open **Bag**. With delivery, RM 25.40 of food plus RM 3 delivery less RM 5 comes to RM 23.40. Pickup costs RM 20.40. Use a test name, 0123456789 and Unit 7, Test Street, KL. Choose **Place order**.
 4. Visit [the staff desk](http://127.0.0.1:8787/) on this Mac. Paste the key from Terminal and select Stack & Co. Advance the order through Preparing, Ready, On the way and Completed. Pickup skips On the way. A buyer or restaurant can cancel while Received.
 5. Keep **Orders** open. Updates arrive as soon as the status changes. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
@@ -38,27 +38,27 @@ An admin picks a restaurant on the staff desk and selects **Issue new seller key
 
 The app must stay open: it can't ring when closed or when the phone is locked. It keeps the screen on, and rings even when the phone is on silent. `design/ring.py` makes the sound.
 
-**Menu** in the shop app adds a dish with a photo, removes one, changes its name, description or photo, changes its price (up to RM 1,000) or marks it sold out. Orders already placed keep their old price. `POST /menu` takes `price` in sen, `sold`, or both, and changes only what you send. It also takes `add` (`id`, `name`, `detail`, `price` and a base64 JPEG `photo` of up to 500 KB) or `remove` (a dish id). To edit a dish, send `item` with `name` and `detail`, and `photo` only for a new picture. **Vegetarian** on each dish is the shop's own word (`veg` in `POST /menu`).
+The shop app has three tabs: Orders, Menu and Shop. **Menu** adds a dish with a photo, removes one, changes its name, description or photo, changes its price (up to RM 1,000) or marks it sold out. Orders already placed keep their old price. `POST /menu` takes `price` in sen, `sold`, or both, and changes only what you send. It also takes `add` (`id`, `name`, `detail`, `price` and a base64 JPEG `photo` of up to 500 KB) or `remove` (a dish id). To edit a dish, send `item` with `name` and `detail`, and `photo` only for a new picture. **Vegetarian** on each dish is the shop's own word (`veg` in `POST /menu`).
 
-**Sales** in the same menu shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. `GET /sales` returns `orders` and `total` in sen for each day from Monday to today, only to that shop's own key.
+**Sales** in the Shop tab shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. `GET /sales` returns `orders` and `total` in sen for each day from Monday to today, only to that shop's own key.
 
-**Past orders** in the same menu lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address.
+**Past orders** in the Shop tab lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address.
 
-**Shop photo** in the same menu replaces the big picture on the home screen and the shop's page. It also shows on past orders and rider offers. The shop sees the new photo first and customers only get it after **Use this photo**. `POST /menu` takes a base64 JPEG `photo` without an `item`.
+**Shop photo** in the Shop tab replaces the big picture on the home screen and the shop's page. It also shows on past orders and rider offers. The shop sees the new photo first and customers only get it after **Use this photo**. `POST /menu` takes a base64 JPEG `photo` without an `item`.
 
-**Opening hours** in the same menu sets one opening and closing time for each day, in Malaysian time. A closing time earlier than the opening time runs past midnight, and the same time twice is 24 hours. Outside these hours the server refuses orders and customers see when the shop next opens. Pause works at any time. A shop without hours is open unless paused. `POST /menu` takes `hours`, seven entries from Monday, each `["10:00", "22:00"]` or null for a day off, or null to clear them all.
+**Opening hours** in the Shop tab sets one opening and closing time for each day, in Malaysian time. A closing time earlier than the opening time runs past midnight, and the same time twice is 24 hours. Outside these hours the server refuses orders and customers see when the shop next opens. Pause works at any time. A shop without hours is open unless paused. `POST /menu` takes `hours`, seven entries from Monday, each `["10:00", "22:00"]` or null for a day off, or null to clear them all.
 
-**Halal certificate** in the same menu takes the number and expiry date from a JAKIM or state certificate. It waits until an admin opens that shop on the staff desk, looks it up on the [official portal](https://www.halal.gov.my/) and approves it. The desk marks shops with one to check. Customers see **Halal certified**, the number and the date until it expires, at midnight Malaysian time. A renewal leaves the old one showing until the new one is approved. In `POST /menu`, shops send `halal` (`number` and `until`, or null to remove it) and admins answer with `check` and `ok`. The sample restaurants have no certificate.
+**Halal certificate** in the Shop tab takes the number and expiry date from a JAKIM or state certificate. It waits until an admin opens that shop on the staff desk, looks it up on the [official portal](https://www.halal.gov.my/) and approves it. The desk marks shops with one to check. Customers see **Halal certified**, the number and the date until it expires, at midnight Malaysian time. A renewal leaves the old one showing until the new one is approved. In `POST /menu`, shops send `halal` (`number` and `until`, or null to remove it) and admins answer with `check` and `ok`. The sample restaurants have no certificate.
 
-**Sizes & extras** sets up to 6 sizes, of which customers must pick one, and up to 20 extras. Each adds to the dish's price. `POST /menu` takes them as `sizes` and `extras`, always together, each a list of `name` and `price`. The app shrinks photos to 800 pixels, which also drops their location. `GET /photo/<id>` is public, like the menu. The id is the dish's `photo`, or the dish id until its photo is first changed. Each new photo gets a new id, because apps keep photos for good. Removing a dish deletes its photo and takes it out of customers' bags. Past orders keep its name.
+**Sizes and extras** on each dish sets up to 6 sizes, of which customers must pick one, and up to 20 extras. Each adds to the dish's price. `POST /menu` takes them as `sizes` and `extras`, always together, each a list of `name` and `price`. The app shrinks photos to 800 pixels, which also drops their location. `GET /photo/<id>` is public, like the menu. The id is the dish's `photo`, or the dish id until its photo is first changed. Each new photo gets a new id, because apps keep photos for good. Removing a dish deletes its photo and takes it out of customers' bags. Past orders keep its name.
 
 `POST /update` accepts two extra fields from a shop: `mins` (5 to 120) with `Preparing`, which adds a `due` time to the order, and `reason` with `Cancelled`.
 
 ## Riders
 
-An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. Directions open in the phone's own map app.
+An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. A map shows the way the whole time, and turn-by-turn directions open in the phone's own map app.
 
-While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again. The Mac preview never shares a location.
+While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again.
 
 #### Pay by distance
 
@@ -69,7 +69,7 @@ Riders and walkers earn a fixed amount for the first stretch, then more for each
 | Rider (motorcycle) | RM 5.00 up to 2 km | RM 0.80 | 12 km |
 | Walker | RM 4.00 up to 0.5 km | RM 1.50 | 1.5 km |
 
-Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, until there is a routing service. The phone turns the customer's address into a position when they order. If it can't, the order goes only to riders and pays the RM 5.00 minimum. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
+Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The phone turns the customer's address into a position when they order. If it can't, the order goes only to riders and pays the RM 5.00 minimum. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
 
 #### Documents
 
@@ -108,10 +108,21 @@ Once a rider accepts, only that rider can mark the order picked up or delivered.
 
 Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The rider app waits on `offers`, or on `orders` during a trip. The shop app waits on `orders`.
 
+## Map
+
+All six apps draw the same map with [MapLibre](https://maplibre.org/) (BSD licence), OpenStreetMap streets and Foodify's own style. `design/map/build.py` writes the light and dark style; `design/map/preview.html` shows it in a browser. The shop, the customer, the rider and the route are drawn on the phone, so they still appear when streets can't load.
+
+- **Streets** come from [OpenFreeMap](https://openfreemap.org/), which is free, allows commercial use and needs no key, but promises no uptime. Before launch, host our own copy of Malaysia (for example with [Protomaps](https://docs.protomaps.com/basemaps/downloads)) and change `TILES` and `FONTS` in `design/map/build.py`. Do not use OpenStreetMap's own tile servers: [their rules](https://operations.osmfoundation.org/policies/tiles/) exclude this.
+- **Credits** to OpenFreeMap, OpenMapTiles and OpenStreetMap must stay visible on every map.
+- **Privacy:** the tile host sees a phone's internet address and which area it looks at. It gets no names, orders or exact addresses.
+- **Roads:** without a routing server the shop and customer are joined by a dotted curve. Set `FOODIFY_ROUTES` to an [OSRM](https://project-osrm.org/) server and the service adds the real road, distance and arrival time. Use our own server: it learns where customers live.
+- **Addresses** are looked up by the phone. When it finds no match, the order still goes through, but without a home pin, a route or an arrival time. Give customers a pin they can move before taking real orders.
+- **Movement:** phones send a position every 5 seconds, and the pin glides between them. The arrival time counts cooking, distance and 2 minutes at the door, rounded up to 5 minutes. `SPEED` in `server/api.py` holds the assumed speeds.
+
 ## Mobile builds
 
 - Open `android/` in Android Studio or run `cd android && ./gradlew assembleDebug` to build all three apps with JDK 17, Android SDK 37.0 and build tools 36.0.0. Install the debug APK on an Android emulator running API 26 or later. The emulator connects through 10.0.2.2 on port 8787. Only the debug manifest in `core` permits HTTP.
-- Open `ios/Foodify.xcodeproj` in Xcode 26 or later with an iOS 17+ simulator. Choose Foodify, Foodify Shop or Foodify Rider and run it. New files join their app when added to its folder. The simulator uses the Mac loopback address on port 8787. Keep the Android folder alongside iOS. Both platforms bundle the same JSON and photos from `android/core/src/main/`.
+- Open `ios/Foodify.xcodeproj` in Xcode 26 or later with an iOS 17+ simulator. Choose Foodify, Foodify Shop or Foodify Rider and run it. New files join their app when added to its folder. The first build downloads MapLibre, about 570 MB with its symbols, through Swift Package Manager. The simulator uses the Mac loopback address on port 8787. Keep the Android folder alongside iOS. Both platforms bundle the same JSON and photos from `android/core/src/main/`.
 - The local endpoints in `android/core/src/main/java/my/foodify/core/Api.kt` and `ios/Core/Core.swift` are for simulators. A physical phone can browse the sample data but needs a reachable HTTPS service and a changed base URL to order. Keep the demo server on loopback. Do not expose it to the internet.
 - Run `python3 -m unittest discover -s server -v` from the repository root. Tests create temporary databases. The running service uses `server/foodify.sqlite` by default. Set FOODIFY_DB to a new path for a fresh seed. The admin key rotates on restart unless FOODIFY_ADMIN is set to a random 32–128 character URL-safe token.
 

@@ -12,9 +12,11 @@ struct Ticket: Codable, Identifiable, Equatable {
     /// Gone once the order ends.
     var phone: String?, address: String?
     var lines: [Cook]?
-    var riderName: String?, riderPhone: String?, code: String?
-    /// Where the shop, the customer's door and the rider are.
-    var from: [Double]?, to: [Double]?, lat: Double?, lng: Double?
+    var riderName: String?, riderKind: String?, riderPhone: String?, code: String?
+    /// Where the shop, the customer's door and the rider are, and the line between them. It is a road when the server knows the way.
+    var from: [Double]?, to: [Double]?, lat: Double?, lng: Double?, path: [[Double]]?, road: Bool?
+    /// How far along the line the rider is, in points.
+    var step: Double?
     var rated: [String:Int]?, messages: Int?
     /// The time the shop gave itself, and when that runs out in seconds since 1970.
     var mins: Int?, due: Double?
@@ -55,7 +57,7 @@ struct Draft {
     @Published private(set) var offline = false
     @Published private(set) var busy = false
     @Published var error: String?
-    /// Counts failures, so the same message can shake again.
+    /// Counts failures, so the same message shows for its full time again.
     @Published private(set) var fails = 0
     /// The dish whose change the server just confirmed.
     @Published var saved: String?

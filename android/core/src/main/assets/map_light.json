@@ -1,0 +1,758 @@
+{
+ "version": 8,
+ "name": "map_light",
+ "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+ "sources": {
+  "streets": {
+   "type": "vector",
+   "url": "https://tiles.openfreemap.org/planet",
+   "attribution": "<a href=\"https://openfreemap.org\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\">© OpenMapTiles</a> <a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap</a>"
+  }
+ },
+ "layers": [
+  {
+   "id": "land",
+   "type": "background",
+   "paint": {
+    "background-color": "#F3F2EF"
+   }
+  },
+  {
+   "id": "town",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "landuse",
+   "paint": {
+    "fill-color": "#EFEDE9"
+   },
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "residential",
+     "commercial",
+     "retail",
+     "industrial"
+    ],
+    true,
+    false
+   ]
+  },
+  {
+   "id": "wood",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "landcover",
+   "paint": {
+    "fill-color": "#DCE9D3"
+   },
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "wood",
+     "grass"
+    ],
+    true,
+    false
+   ]
+  },
+  {
+   "id": "park",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "park",
+   "paint": {
+    "fill-color": "#DCE9D3"
+   }
+  },
+  {
+   "id": "pitch",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "landuse",
+   "paint": {
+    "fill-color": "#DCE9D3"
+   },
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "pitch",
+     "cemetery"
+    ],
+    true,
+    false
+   ]
+  },
+  {
+   "id": "water",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "water",
+   "paint": {
+    "fill-color": "#C3DAE6"
+   }
+  },
+  {
+   "id": "river",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "waterway",
+   "paint": {
+    "line-color": "#C3DAE6",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1,
+     16,
+     6
+    ]
+   }
+  },
+  {
+   "id": "building",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "building",
+   "paint": {
+    "fill-color": "#E7E4DE"
+   },
+   "minzoom": 15
+  },
+  {
+   "id": "rail",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "rail",
+     "transit"
+    ],
+    true,
+    false
+   ],
+   "minzoom": 13,
+   "paint": {
+    "line-color": "#D5D1CA",
+    "line-width": 1.2,
+    "line-dasharray": [
+     4,
+     3
+    ]
+   }
+  },
+  {
+   "id": "middle-edge",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "tertiary",
+      "secondary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#E2DFD9",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     0.8,
+     14,
+     6,
+     17,
+     17
+    ]
+   },
+   "minzoom": 11
+  },
+  {
+   "id": "main-edge",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "primary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#E2DFD9",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     1,
+     14,
+     8,
+     17,
+     22
+    ]
+   },
+   "minzoom": 9
+  },
+  {
+   "id": "minor",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "minor",
+      "service"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#FFFFFF",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     0.7,
+     15,
+     3,
+     17,
+     11
+    ]
+   },
+   "minzoom": 13
+  },
+  {
+   "id": "middle",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "tertiary",
+      "secondary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#FFFFFF",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     0.5,
+     14,
+     4.2,
+     17,
+     14.5
+    ]
+   },
+   "minzoom": 11
+  },
+  {
+   "id": "main",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "primary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#FFFFFF",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     9,
+     0.6,
+     14,
+     6,
+     17,
+     19
+    ]
+   }
+  },
+  {
+   "id": "fast-edge",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#EFCF8B",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     1,
+     14,
+     8.5,
+     17,
+     24
+    ]
+   }
+  },
+  {
+   "id": "fast",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "transportation",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#FFE7B3",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     0.6,
+     14,
+     6.5,
+     17,
+     21
+    ]
+   }
+  },
+  {
+   "id": "water-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "water_name",
+   "filter": [
+    "has",
+    "name"
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:latin"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 11,
+    "text-max-width": 7,
+    "text-padding": 12
+   },
+   "paint": {
+    "text-color": "#5E8CA3",
+    "text-halo-color": "#F7F6F4",
+    "text-halo-width": 1.4
+   },
+   "minzoom": 12
+  },
+  {
+   "id": "street-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "transportation_name",
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "minor",
+     "service",
+     "tertiary",
+     "secondary",
+     "primary",
+     "motorway",
+     "trunk"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:latin"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     10,
+     17,
+     13
+    ],
+    "text-max-width": 7,
+    "text-padding": 12,
+    "symbol-placement": "line",
+    "symbol-spacing": 420,
+    "text-rotation-alignment": "map"
+   },
+   "paint": {
+    "text-color": "#6B6862",
+    "text-halo-color": "#F7F6F4",
+    "text-halo-width": 1.4
+   },
+   "minzoom": 14
+  },
+  {
+   "id": "area-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "place",
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "suburb",
+     "quarter",
+     "neighbourhood",
+     "village"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:latin"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     11,
+     15,
+     14
+    ],
+    "text-max-width": 7,
+    "text-padding": 12
+   },
+   "paint": {
+    "text-color": "#6B6862",
+    "text-halo-color": "#F7F6F4",
+    "text-halo-width": 1.4
+   },
+   "minzoom": 11,
+   "maxzoom": 16
+  },
+  {
+   "id": "town-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "place",
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "city",
+     "town"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:latin"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     6,
+     12,
+     12,
+     17
+    ],
+    "text-max-width": 7,
+    "text-padding": 12
+   },
+   "paint": {
+    "text-color": "#3A3835",
+    "text-halo-color": "#F7F6F4",
+    "text-halo-width": 1.4
+   },
+   "maxzoom": 14
+  }
+ ]
+}

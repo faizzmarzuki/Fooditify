@@ -1,5 +1,5 @@
 <resources>
-    <color name="night">#1D1505</color>
+    <color name="night">#141312</color>
     <style name="Theme.Foodify" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/night</item>
     </style>

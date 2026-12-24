@@ -88,8 +88,10 @@ struct Order: Codable, Identifiable {
     var riderName: String? = nil, riderKind: String? = nil, riderPhone: String? = nil, shopPhone: String? = nil
     /// Stars this customer gave, by who got them, and how many chat messages there are.
     var rated: [String:Int]? = nil, messages: Int? = nil
-    /// Where the shop and the customer's door are.
-    var from: [Double]? = nil, to: [Double]? = nil
+    /// Where the shop and the customer's door are, and the line between them. It is a road when the server knows the way.
+    var from: [Double]? = nil, to: [Double]? = nil, path: [[Double]]? = nil, road: Bool? = nil
+    /// How far along the line the rider is, in points, and about when they arrive.
+    var step: Double? = nil, arrive: Double? = nil
     /// When the shop expects it to be ready, in seconds since 1970, or why the shop declined it.
     var due: Double? = nil, reason: String? = nil
     /// Where the rider is. Only sent while the order is on the way.

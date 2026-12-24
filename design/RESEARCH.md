@@ -1,6 +1,6 @@
 # What food apps do, and what Foodify took from it
 
-Researched 24 December 2026. The customer app's screens follow this page. A change that nothing here supports needs a new source first.
+Researched 24 December 2026, with the map and motion added on 25 December. The apps' screens follow this page. A change that nothing here supports needs a new source first.
 
 ## Sources
 
@@ -28,7 +28,29 @@ Not covered: ShopeeFood (no screenshots found), and no Malaysian users were inte
 | Half of people chose add-ons and a third customised. Choices should show their price, say if they are required, avoid subpages, and be editable in the bag | No choices | One sheet with sizes, extras and a note. The total is on the button, and each bag line has **Change** |
 | Order histories were too sparse to recognise an order | Android listed text only | Shop photo on each order, as on iOS |
 
-Kept: mango, the illustrations and the animations. Every app studied has its own colour and uses it sparingly on white.
+Every app studied has its own colour and uses it sparingly on white. The 25 December redesign follows that further: mango now marks one thing per screen, and brown stays only in the wordmark.
+
+## Map
+
+Researched 25 December 2026.
+
+| Source | What Foodify took from it |
+|---|---|
+| Dribbble, [mobile map UI](https://dribbble.com/search/mobile-ui-map) and [food delivery tracking](https://dribbble.com/search/food-delivery-tracking-map) | Shared by most of the designs there: a pale, quiet map with few labels, one strong route line, round pins with a symbol, a sheet over the map, the arrival time as the largest text, and the courier with round call and chat buttons |
+| [HyperTrack on tracking screens](https://medium.com/hypertrack/hypertracks-tracking-experience-556278645dda), [MapAtlas](https://mapatlas.eu/blog/live-driver-tracking-map-tutorial), [VP0](https://vp0.com/blogs/live-tracking-map-marker-animation-react-native) | Glide between positions instead of jumping, keep the rider and the destination in view, and stop following when someone moves the map |
+| [OpenStreetMap tile rules](https://operations.osmfoundation.org/policies/tiles/), [OpenFreeMap terms](https://openfreemap.org/tos/), [Protomaps](https://docs.protomaps.com/) | Where the streets come from now, and how to host them ourselves |
+
+[Mobbin's map screens](https://mobbin.com/search/apps/ios?content_type=screens&sort=popularity&filter=screenPatterns.Map) need a sign-in, so they were not studied.
+
+## Motion
+
+| Source | What Foodify took from it |
+|---|---|
+| [Apple, Motion](https://developer.apple.com/design/human-interface-guidelines/motion) | Brief and purposeful, optional, and never the only way to say something |
+| [Material 3 motion](https://m3.material.io/styles/motion/overview/specs) | The Android springs, from its standard scheme, which settles without bouncing |
+| [Uber Base, timing](https://base.uber.com/6d2425e9f/v/0/p/77fcaf-timing) and [transitions](https://base.uber.com/6d2425e9f/v/0/p/312fab-transitions) | Each kind of change has its own transition: old content leaves before new arrives, detail pages slide in from the right, and a photo that stays on screen moves instead of being replaced |
+
+Removed because no source supports them: bouncing buttons, shaking errors, confetti, drifting illustrations, turning wheels, steam and the radar pulse.
 
 ## Supported, but not built
 

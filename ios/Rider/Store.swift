@@ -19,6 +19,8 @@ struct Offer: Codable, Identifiable, Equatable {
     var photo: String?
     /// Road distance from the shop, when the address could be placed, and what this rider earns.
     var km: Double?, pay: Int
+    /// Where the shop is.
+    var from: [Double]?
 }
 /// A delivery this rider accepted. Customer details are gone once it is completed.
 struct Trip: Codable, Identifiable, Equatable {
@@ -26,8 +28,8 @@ struct Trip: Codable, Identifiable, Equatable {
     let total: Int
     var name: String?, phone: String?, address: String?, note: String?, photo: String?
     var km: Double?, pay: Int?, shopPhone: String?, rated: [String:Int]?, messages: Int?
-    /// Where the shop and the customer's door are.
-    var from: [Double]?, to: [Double]?
+    /// Where the shop and the customer's door are, and the line between them. It is a road when the server knows the way.
+    var from: [Double]?, to: [Double]?, path: [[Double]]?, road: Bool?
     var carrying: Bool { status == "On the way" }
 }
 
@@ -45,8 +47,8 @@ struct Trip: Codable, Identifiable, Equatable {
     @Published private(set) var offline = false
     @Published private(set) var busy = false
     @Published var error: String?
-    /// Counts failures, so the same message can shake again.
-    @Published private(set) var fails = 0
+    /// Where this phone is, for the map.
+    @Published private(set) var here: [Double]?
     @Published private(set) var located = false { didSet { sync() } }
     @Published private(set) var notified = true
     /// Whether Foodify is on screen.
@@ -88,7 +90,6 @@ struct Trip: Codable, Identifiable, Equatable {
     private func sync() {
         if key.isEmpty || !(visible || working) { watching?.cancel(); watching = nil }
         else if watching == nil { watching = Task { await watch() } }
-        #if os(iOS)
         // iOS only lets location start while the app is on screen.
         if working && visible {
             if !sharing {
@@ -103,23 +104,18 @@ struct Trip: Codable, Identifiable, Equatable {
             locator.stopUpdatingLocation()
             locator.allowsBackgroundLocationUpdates = false
         }
-        #endif
     }
     private func tell(_ title: String,_ detail: String,offer: String? = nil) {
         guard !visible else { return }
         if offer != nil { alerted = offer }
-        #if os(iOS)
         let note = UNMutableNotificationContent()
         note.title = title; note.body = detail; note.sound = .default
         UNUserNotificationCenter.current().add(.init(identifier:offer == nil ? "news" : "offer",content:note,trigger:nil))
-        #endif
     }
     /// Clears the new order alert, and unless told otherwise, news about the delivery in hand.
     private func hush(_ ids: [String] = ["offer","news"]) {
         alerted = nil
-        #if os(iOS)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:ids)
-        #endif
     }
     var open: [Offer] { offers.filter { !passed.contains($0.id) } }
     var skipped: Int { offers.count-open.count }
@@ -135,7 +131,7 @@ struct Trip: Codable, Identifiable, Equatable {
         trip = t
         if t != nil { offers = []; seen = "" }
     }
-    private func fail(_ msg: String) { error = msg; fails += 1 }
+    private func fail(_ msg: String) { error = msg }
 
     func signIn(_ text: String) {
         let entry = text.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -157,9 +153,7 @@ struct Trip: Codable, Identifiable, Equatable {
         error = why
     }
     func online(_ on: Bool) {
-        #if os(iOS)
         if on { locator.requestWhenInUseAuthorization() }
-        #endif
         act { [self] in
             shift = try await api.request("shift",body(["online":on]))
             if !on { offers = []; passed = []; seen = "" }
@@ -272,17 +266,14 @@ struct Trip: Codable, Identifiable, Equatable {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         Task { @MainActor in
-            #if os(iOS)
             located = status == .authorizedWhenInUse || status == .authorizedAlways
-            #else
-            located = false // The Mac preview never shares this Mac's location.
-            #endif
         }
     }
     /// Sends the rider's position every few seconds.
     nonisolated func locationManager(_ manager: CLLocationManager,didUpdateLocations places: [CLLocation]) {
         guard let place = places.last?.coordinate else { return }
         Task { @MainActor in
+            here = [place.latitude,place.longitude]
             guard working, Date.now.timeIntervalSince(last) >= 5 else { return }
             last = .now
             // The next position replaces one that fails to send.

@@ -1,9 +1,8 @@
+@file:OptIn(ExperimentalMaterial3Api::class,ExperimentalMaterial3ExpressiveApi::class)
 package my.foodify.shop
 
-import android.content.*
 import android.graphics.BitmapFactory
 import android.media.*
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.*
 import androidx.activity.compose.*
@@ -15,12 +14,10 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,7 +34,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -66,15 +63,16 @@ class MainActivity:ComponentActivity(){
     DisposableEffect(m.key){ view.keepScreenOn=m.key!="";onDispose { view.keepScreenOn=false } }
     Ring(m)
     Surface(Modifier.fillMaxSize()){
-        Column(Modifier.safeDrawingPadding(),horizontalAlignment=Alignment.CenterHorizontally){
-            if(m.offline) Text("No connection. New orders can’t ring. Trying again…",Modifier.fillMaxWidth().background(palette.cream).padding(12.dp)
-                .semantics { liveRegion=LiveRegionMode.Assertive },color=palette.sambal,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
-            AnimatedContent(m.key!="",Modifier.weight(1f),label="screen",transitionSpec={
-                (slideInHorizontally(Motion.settle()){it/3}+fadeIn(Motion.settle())) togetherWith fadeOut(Motion.snap())
-            }){ if(it) Board(m) else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ SignIn(m) } } }
+        Column {
+            if(m.offline) Box(Modifier.background(palette.surface).statusBarsPadding()){ Offline("No connection. New orders can’t ring. Trying again…") }
+            AnimatedContent(m.key!="",(if(m.offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).weight(1f),label="screen",transitionSpec={Motion.through()}){
+                if(it) Main(m) else Center(Modifier.safeDrawingPadding()){ SignIn(m) }
+            }
         }
     }
 }
+@Composable private fun Center(modifier:Modifier=Modifier,content:@Composable ()->Unit)=
+    Box(modifier.fillMaxSize(),Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ content() } }
 /** Rings and buzzes until every new order is answered. */
 // shortcut: silent when the app is closed or the phone is locked, needs push notifications before a pilot
 @Composable private fun Ring(m:Store){
@@ -103,13 +101,69 @@ class MainActivity:ComponentActivity(){
 @Composable private fun SignIn(m:Store){
     var key by rememberSaveable { mutableStateOf("") }
     Page({
-        Problem(m.error,m.fails)
-        Big(if(m.busy) "Checking…" else "Sign in",key.isNotBlank() && !m.busy){ m.signIn(key) }
+        Problem(m.error)
+        Big("Sign in",key.isNotBlank(),m.busy){ m.signIn(key) }
     }){
-        Wordmark(Modifier.size(150.dp,58.dp))
-        Box(Modifier.fillMaxWidth().height(230.dp)){ Drift(R.drawable.shop_kitchen) }
+        Wordmark(Modifier.size(120.dp,46.dp))
+        Art(R.drawable.shop_kitchen,Modifier.fillMaxWidth().height(200.dp))
         Title("Welcome, shop","Paste the shop key your Foodify admin gave you.")
-        Entry("Shop key",key,LocalTextStyle.current,KeyboardOptions(keyboardType=KeyboardType.Password)){ key=it }
+        Entry("Shop key",key,keys=KeyboardOptions(keyboardType=KeyboardType.Password)){ key=it }
+    }
+}
+
+private val tabs=listOf("Orders" to R.drawable.ic_orders,"Menu" to R.drawable.ic_menu,"Shop" to R.drawable.ic_shop)
+@Composable private fun Main(m:Store){
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // What is open on top of a tab: a dish on the menu, or one of the shop's pages.
+    var dish by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(m.fails){ if(m.error!=null){ delay(6000);m.error=null } }
+    LaunchedEffect(m.saved){
+        if(m.saved==null) return@LaunchedEffect
+        // A page that only had one thing to save is finished with.
+        if(m.saved==page && page!="halal") page=null
+        delay(2500);m.saved=null
+    }
+    val item=m.shop?.items?.find { it.id==dish }
+    val open=when(tab){
+        1 -> if(m.draft!=null) "draft" else if(m.options!=null && item!=null) "options" else if(item!=null) "dish" else null
+        2 -> page
+        else -> null
+    }
+    BackHandler(tab!=0 && open==null){ tab=0 }
+    Scaffold(Modifier.imePadding(),contentWindowInsets=WindowInsets(0),bottomBar={ Column {
+        Column(Modifier.padding(horizontal=16.dp)){
+            // Forms show what went wrong beside their own button.
+            Problem(m.error.takeIf { open==null || open=="dish" })
+            AnimatedVisibility(m.saved!=null,enter=expandVertically(Motion.move())+fadeIn(Motion.fade()),exit=shrinkVertically(Motion.move())+fadeOut(Motion.fade())){
+                Mark("Saved",true,Modifier.padding(vertical=8.dp).semantics { liveRegion=LiveRegionMode.Polite })
+            }
+        }
+        // Hidden on a page of its own, unless an order is ringing and needs an answer first.
+        AnimatedVisibility(open==null || m.fresh.isNotEmpty(),enter=expandVertically(Motion.move()),exit=shrinkVertically(Motion.move())){ Column {
+            HorizontalDivider()
+            ShortNavigationBar(containerColor=palette.surface){
+                tabs.forEachIndexed { n,(name,icon)-> ShortNavigationBarItem(tab==n,{tab=n},{
+                    BadgedBox({ if(n==0 && m.fresh.isNotEmpty()) Badge(containerColor=palette.danger,contentColor=palette.surface){ Text("${m.fresh.size}") } }){ Glyph(icon) }
+                },{Text(name,maxLines=1)},colors=ShortNavigationBarItemDefaults.colors(palette.ink,palette.ink,palette.ink,palette.fill,palette.muted,palette.muted)) }
+            }
+        } }
+    } }){ insets->
+        AnimatedContent(tab to open,Modifier.padding(insets),label="page",transitionSpec={
+            if(targetState.first==initialState.first) Motion.drill(targetState.second!=null && initialState.second in listOf(null,"dish")) else Motion.through()
+        }){ (tab,open)-> Box(Modifier.fillMaxSize().background(palette.surface).statusBarsPadding().then(if(open!=null && m.fresh.isEmpty()) Modifier.navigationBarsPadding() else Modifier)){
+            // Keeps the dish while its page slides away.
+            val shown=remember { item }?.let { old-> m.shop?.items?.find { it.id==old.id }?:old }
+            when {
+                open=="draft" -> { val d=m.draft?:remember { m.draft };if(d!=null) Center { NewDish(m,d) } }
+                open=="options" -> { val o=m.options?:remember { m.options };if(o!=null && shown!=null) Center { Choices(m,shown,o) } }
+                open=="dish" -> if(shown!=null) Center { DishPage(m,shown){ dish=null } }
+                open!=null -> Center { ShopPage(m,open){ page=null } }
+                tab==0 -> Board(m)
+                tab==1 -> Menu(m){ dish=it }
+                else -> Center { Settings(m){ page=it } }
+            }
+        } }
     }
 }
 
@@ -117,144 +171,178 @@ private val names=listOf("New","Cooking","Ready")
 @Composable private fun Board(m:Store){
     val now by produceState(System.currentTimeMillis()/1000){ while(true){ delay(1000);value=System.currentTimeMillis()/1000 } }
     val lists=listOf(m.fresh,m.cooking,m.ready)
-    LaunchedEffect(m.fails){ if(m.error!=null){ delay(6000);m.error=null } }
-    var menu by rememberSaveable { mutableStateOf(false) }
-    BackHandler(menu){ menu=false }
     Column(Modifier.fillMaxSize()){
-        Header(m,menu){ menu=!menu }
-        if(menu) Menu(m,Modifier.weight(1f)) else BoxWithConstraints(Modifier.weight(1f)){
-            if(maxWidth>=700.dp) Row(Modifier.fillMaxSize().padding(horizontal=10.dp)){
-                names.forEachIndexed { k,name->
-                    Column(Modifier.weight(1f)){
-                        Text("$name · ${lists[k].size}",Modifier.padding(10.dp,8.dp).semantics { heading() },fontSize=20.sp,fontWeight=FontWeight.Bold)
-                        Lane(m,k,lists[k],now)
-                    }
-                }
+        Header(m)
+        BoxWithConstraints(Modifier.weight(1f)){
+            if(maxWidth>=700.dp) Row(Modifier.fillMaxSize()){
+                names.forEachIndexed { k,name-> Column(Modifier.weight(1f)){
+                    Section("$name  ·  ${lists[k].size}",Modifier.padding(16.dp,8.dp))
+                    Lane(m,k,lists[k],now)
+                } }
             } else Column {
                 val pager=rememberPagerState { 3 }
                 val scope=rememberCoroutineScope()
-                Row(Modifier.fillMaxWidth().padding(14.dp,4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    names.forEachIndexed { k,name-> Tab(name,lists[k].size,pager.targetPage==k,k==0 && lists[0].isNotEmpty(),Modifier.weight(1f)){
-                        scope.launch { pager.animateScrollToPage(k,animationSpec=Motion.settle()) }
+                PrimaryTabRow(pager.targetPage,containerColor=palette.surface,contentColor=palette.ink,divider={HorizontalDivider()},
+                    indicator={ TabRowDefaults.PrimaryIndicator(Modifier.tabIndicatorOffset(pager.targetPage,true),width=Dp.Unspecified,color=palette.ink) }){
+                    names.forEachIndexed { k,name-> Tab(pager.targetPage==k,{ scope.launch { pager.animateScrollToPage(k,animationSpec=Motion.move()) } },
+                        selectedContentColor=palette.ink,unselectedContentColor=palette.muted){
+                        BasicText(if(lists[k].isEmpty()) name else "$name ${lists[k].size}",Modifier.padding(4.dp,14.dp),
+                            style=Type.strong.copy(if(pager.targetPage==k) palette.ink else palette.muted),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=16.sp))
                     } }
                 }
                 HorizontalPager(pager,Modifier.weight(1f)){ Lane(m,it,lists[it],now) }
             }
         }
-        if(m.error!=null) Box(Modifier.padding(18.dp,0.dp,18.dp,12.dp)){ Problem(m.error,m.fails) }
     }
 }
-
-@Composable private fun Header(m:Store,menu:Boolean,flip:()->Unit){
+@Composable private fun Header(m:Store){
     val shop=m.shop?:return
     var ask by remember { mutableStateOf(false) }
-    // The buttons drop to a second line when the text is large.
-    FlowRow(Modifier.fillMaxWidth().padding(18.dp,8.dp),horizontalArrangement=Arrangement.SpaceBetween,itemVerticalAlignment=Alignment.CenterVertically){
-        Column {
-            Text(shop.name,Modifier.semantics { heading() },fontSize=24.sp,fontWeight=FontWeight.ExtraBold)
-            Text(if(shop.closed) "○ Paused" else if(shop.shut!=null) "○ Closed" else "● Open",color=if(shop.away!=null) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
+    // The button drops to a second line when the text is large.
+    FlowRow(Modifier.fillMaxWidth().padding(16.dp,8.dp),horizontalArrangement=Arrangement.SpaceBetween,itemVerticalAlignment=Alignment.CenterVertically){
+        Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Heading(shop.name)
+            Mark(if(shop.closed) "Paused" else shop.shut?:"Open for orders",shop.away==null)
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet(if(!menu) "Menu" else if(m.fresh.isEmpty()) "Orders" else "Orders · ${m.fresh.size}",tap=flip)
-            Quiet(if(shop.closed) "Open shop" else "Pause"){ if(shop.closed) m.open(true) else ask=true }
+        Quiet(if(shop.closed) "Open shop" else "Pause",icon=if(shop.closed) R.drawable.ic_play else R.drawable.ic_pause,enabled=!m.busy){ if(shop.closed) m.open(true) else ask=true }
+    }
+    if(ask) Confirm("Pause new orders?","Customers can’t order until you open again. Orders you already have stay on the board.","Pause","Stay open",close={ask=false}){ m.open(false) }
+}
+
+@Composable private fun Menu(m:Store,open:(String)->Unit){
+    val dishes=m.shop?.items.orEmpty()
+    val list=rememberLazyGridState()
+    LaunchedEffect(m.saved){
+        // Bring a new dish into view, after the title.
+        val at=dishes.indexOfFirst { it.id==m.saved }+1
+        withFrameNanos {}
+        if(at>0 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
+    }
+    LazyVerticalGrid(GridCells.Adaptive(320.dp),Modifier.fillMaxSize(),list,contentPadding=PaddingValues(16.dp,8.dp,16.dp,24.dp),horizontalArrangement=Arrangement.spacedBy(32.dp)){
+        item("title",{GridItemSpan(maxLineSpan)}){ FlowRow(Modifier.fillMaxWidth().padding(bottom=8.dp),Arrangement.SpaceBetween,itemVerticalAlignment=Alignment.CenterVertically){
+            Heading("Menu")
+            Quiet("Add a dish",icon=R.drawable.ic_add){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
+        } }
+        if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
+        itemsIndexed(dishes,{_,d->d.id}){ n,d-> Column(Modifier.animateItem(Motion.fade(),Motion.move(),Motion.fade())){
+            if(n>0) HorizontalDivider()
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                val dim by animateFloatAsState(if(d.sold) .45f else 1f,Motion.fade(),label="dim")
+                Row(Modifier.weight(1f).clip(Soft).clickable(onClickLabel="Edit"){ open(d.id) }.padding(vertical=12.dp),Arrangement.spacedBy(12.dp),Alignment.CenterVertically){
+                    Photo(d.art,Modifier.size(64.dp).clip(Soft).graphicsLayer { alpha=dim })
+                    Column(Modifier.weight(1f)){
+                        Text(d.name,style=Type.strong)
+                        Text(rm(d.price)+d.choices,color=palette.muted,style=Type.label.copy(fontWeight=null))
+                        if(d.sold) Text("Sold out",color=palette.danger,style=Type.label)
+                    }
+                }
+                Switch(!d.sold,{ m.sold(d,!it) },Modifier.padding(start=12.dp).semantics { contentDescription=d.name+" is available" },enabled=!m.busy)
+            }
+        } }
+    }
+}
+private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra").filter { it.first>0 }.joinToString(""){ (n,w)-> "  ·  $n $w"+if(n==1) "" else "s" }
+@Composable private fun DishPage(m:Store,d:Dish,back:()->Unit){
+    BackHandler(onBack=back)
+    var price by rememberSaveable { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    Page(back=back){
+        Photo(d.art,Modifier.fillMaxWidth().height(200.dp).clip(Round))
+        Column { Heading(d.name);if(d.detail!="") Text(d.detail,color=palette.muted) }
+        Column {
+            Toggle("Available",if(d.sold) "Sold out. Customers can’t order it." else null,!d.sold,!m.busy){ m.sold(d,!it) }
+            HorizontalDivider()
+            Toggle("Vegetarian","No meat, poultry or seafood",d.veg,!m.busy){ m.veg(d,it) }
+            HorizontalDivider()
+            Item(R.drawable.ic_edit,"Name, description and photo"){ m.draft=Draft(d) }
+            HorizontalDivider()
+            Item(R.drawable.ic_pay,"Price",end=rm(d.price)){ price=true }
+            HorizontalDivider()
+            Item(R.drawable.ic_add,"Sizes and extras",end=if(d.custom) "${d.sizes.size+d.extras.size}" else "None"){ m.options=Options(d.id,d.sizes,d.extras) }
+            HorizontalDivider()
+            Item(R.drawable.ic_delete,"Remove from menu",danger=true){ if(!m.busy) ask=true }
         }
     }
-    if(ask) AlertDialog({ask=false},title={Text("Pause new orders?")},
-        text={Text("Customers can’t order until you open again. Orders you already have stay on the board.")},
-        confirmButton={TextButton({ask=false;m.open(false)}){Text("Pause",color=palette.sambal)}},
-        dismissButton={TextButton({ask=false}){Text("Stay open",color=palette.ink)}})
+    if(price) Price(d,{ price=false }){ price=false;m.price(d,it) }
+    if(ask) Confirm("Remove ${d.name}?","It leaves your menu for good, with its photo. Orders you already have keep it. If it’s only run out, mark it sold out.","Remove","Keep it",close={ask=false}){ m.remove(d) }
 }
-@Composable private fun Tab(name:String,count:Int,on:Boolean,ringing:Boolean,modifier:Modifier,tap:()->Unit){
-    val fill by animateColorAsState(if(on) Mango else palette.cream,Motion.snap(),label="tab")
-    val beat=if(ringing) loop(1000).value else 0f
-    Box(modifier.graphicsLayer { val s=1+wave(beat)*.025f;scaleX=s;scaleY=s }.heightIn(min=52.dp).clip(CircleShape).background(fill)
-        .clickable(onClick=tap).semantics { role=Role.Tab;selected=on },contentAlignment=Alignment.Center){
-        BasicText(if(count>0) "$name $count" else name,Modifier.padding(horizontal=8.dp),
-            style=LocalTextStyle.current.copy(color=if(on) OnMango else palette.ink,fontWeight=FontWeight.Bold),maxLines=1,
-            autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=16.sp))
+@Composable private fun Toggle(title:String,detail:String?,on:Boolean,enabled:Boolean=true,change:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=60.dp).toggleable(on,enabled=enabled,role=Role.Switch,onValueChange=change).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){ Text(title,style=Type.strong);if(detail!=null) Text(detail,color=palette.muted,style=Type.label.copy(fontWeight=null)) }
+        Switch(on,null,enabled=enabled)
     }
 }
 
-@Composable private fun Menu(m:Store,modifier:Modifier){
-    val draft=m.draft
-    if(draft!=null) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ NewDish(m,draft) } }
-    val dishes=m.shop?.items.orEmpty()
-    m.options?.let { o-> dishes.find { it.id==o.dish }?.let { d->
-        return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Choices(m,d,o) } }
-    } }
-    m.hours?.let { return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Week(m,it) } } }
-    var sales by rememberSaveable { mutableStateOf(false) }
-    if(sales) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Sales(m){ sales=false } } }
-    var past by rememberSaveable { mutableStateOf(false) }
-    if(past) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Past(m){ past=false } } }
-    val list=rememberLazyGridState()
-    LaunchedEffect(m.saved){
-        if(m.saved==null) return@LaunchedEffect
-        // Bring a new dish into view.
-        val at=dishes.indexOfFirst { it.id==m.saved }+5 // After the button, the shop photo, the phone, the hours and the certificate.
-        withFrameNanos {}
-        if(at>4 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
-        delay(2500);m.saved=null
-    }
-    LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
-        horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item("add",{GridItemSpan(maxLineSpan)}){ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Quiet("Sales",Modifier.weight(1f)){ sales=true }
-                Quiet("Past orders",Modifier.weight(1f)){ past=true }
-            }
-            Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
-        } }
-        item("cover",{GridItemSpan(maxLineSpan)}){ Cover(m) }
-        item("phone",{GridItemSpan(maxLineSpan)}){ Phone(m) }
-        item("hours",{GridItemSpan(maxLineSpan)}){ Hours(m) }
-        item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
-        if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
-        items(dishes,{it.id}){ Box(Modifier.animateItem()){ Item(m,it) } }
+@Composable private fun Settings(m:Store,open:(String)->Unit){
+    val shop=m.shop?:return
+    val today=java.time.LocalDate.now()
+    LazyColumn(contentPadding=PaddingValues(16.dp,8.dp,16.dp,24.dp)){ item { Column {
+        Heading("Your shop",Modifier.padding(bottom=8.dp))
+        Item(R.drawable.ic_chart,"Sales","Today and this week"){ open("sales") }
+        HorizontalDivider()
+        Item(R.drawable.ic_history,"Past orders","Finished, declined and cancelled"){ open("past") }
+        Section("What customers see",Modifier.padding(top=24.dp,bottom=4.dp))
+        Item(R.drawable.ic_camera,"Shop photo","The big picture on your page"){ open("cover") }
+        HorizontalDivider()
+        Item(R.drawable.ic_clock,"Opening hours",shop.hours?.let { "Today: "+span(it[today.dayOfWeek.value-1]) }?:"Not set"){ m.hours=shop.hours?:List(7){ listOf("10:00","22:00") };open("hours") }
+        HorizontalDivider()
+        Item(R.drawable.ic_call,"Phone number",shop.phone.orEmpty().ifEmpty { "Not set" }){ open("phone") }
+        HorizontalDivider()
+        Item(R.drawable.ic_verified,"Halal certificate",when {
+            shop.claim?.refused==true -> "Not confirmed"
+            shop.claim!=null -> "Being checked"
+            shop.halal!=null -> if(shop.halal!!.until<today.toString()) "Expired" else "Until ${shop.halal!!.day}"
+            else -> "Not added"
+        }){ open("halal") }
+        HorizontalDivider(Modifier.padding(top=24.dp))
+        Item(R.drawable.ic_out,"Sign out"){ if(!m.busy) m.signOut() }
+    } } }
+}
+@Composable private fun ShopPage(m:Store,page:String,back:()->Unit){
+    fun leave(){ m.cover=null;m.hours=null;back() }
+    BackHandler(onBack=::leave)
+    when(page){
+        "sales" -> Sales(m,back)
+        "past" -> Past(m,back)
+        "cover" -> Cover(m,::leave)
+        "phone" -> Phone(m,back)
+        "hours" -> { val h=m.hours?:remember { m.hours };if(h!=null) Week(m,h,::leave) }
+        else -> Halal(m,back)
     }
 }
 @Composable private fun Past(m:Store,back:()->Unit){
-    BackHandler(onBack=back)
     val zone=java.time.ZoneId.systemDefault()
     fun day(t:Ticket)=java.time.Instant.ofEpochSecond(t.placed).atZone(zone).toLocalDate()
     val days=m.past.groupBy(::day)
     val today=java.time.LocalDate.now()
-    Column(Modifier.fillMaxSize()){
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            item("title"){ Title("Past orders","Finished, declined and cancelled orders, newest first.") }
-            if(days.isEmpty()) item("empty"){
-                if(m.loaded) Notice(R.drawable.orders_empty,"No past orders yet","Orders move here once they’re handed over or declined.")
-                else if(m.offline) Notice(R.drawable.no_connection,"No connection","Past orders will show when you’re back online.")
-                else Text("Getting your orders…",color=palette.muted)
-            }
-            days.forEach { (d,list)->
-                item(d.toString()){
-                    Text(if(d==today) "Today" else if(d==today.minusDays(1)) "Yesterday"
-                        else d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) "EEEE, d MMM" else "EEEE, d MMM yyyy",java.util.Locale.ENGLISH)),
-                        Modifier.padding(top=8.dp).semantics { heading() },fontSize=20.sp,fontWeight=FontWeight.Bold)
-                }
-                items(list,{it.id}){ t-> Box(Modifier.animateItem()){ Slip(m,t,{ Text(clock(t.placed),color=palette.muted) }){
-                    if(t.status=="Completed") Text("✓ Completed  ·  "+rm(t.total),color=palette.pandan,fontWeight=FontWeight.Bold)
-                    else Text(if(t.reason!=null) "✕ Declined  ·  "+t.reason else "✕ Cancelled",color=palette.sambal,fontWeight=FontWeight.Bold)
-                    t.riderName?.let { Text("Delivered by $it",color=palette.muted) }
-                    if(t.rating>0) Text("★ ${t.rating} from the customer",Modifier.semantics { contentDescription="${t.rating} out of 5 stars from the customer" })
-                } } }
-            }
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp,8.dp,16.dp,24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        item("title"){ Column(verticalArrangement=Arrangement.spacedBy(16.dp)){ Tool(R.drawable.ic_back,"Back",tap=back);Title("Past orders","Finished, declined and cancelled orders, newest first.") } }
+        if(days.isEmpty()) item("empty"){
+            if(m.loaded) Notice(R.drawable.orders_empty,"No past orders yet","Orders move here once they’re handed over or declined.")
+            else if(m.offline) Notice(R.drawable.no_connection,"No connection","Past orders will show when you’re back online.")
+            else Text("Getting your orders…",color=palette.muted)
         }
-        Quiet("Back to menu",Modifier.fillMaxWidth().padding(18.dp,0.dp,18.dp,14.dp),back)
+        days.forEach { (d,list)->
+            item(d.toString()){
+                Section(if(d==today) "Today" else if(d==today.minusDays(1)) "Yesterday"
+                    else d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) "EEEE, d MMM" else "EEEE, d MMM yyyy",java.util.Locale.ENGLISH)),Modifier.padding(top=8.dp))
+            }
+            items(list,{it.id}){ t-> Box(Modifier.animateItem(Motion.fade(),Motion.move(),Motion.fade())){ Slip(m,t,{ Text(clock(t.placed),color=palette.muted) }){
+                if(t.status=="Completed") Mark("Completed  ·  "+rm(t.total),true)
+                else Mark(if(t.reason!=null) "Declined  ·  "+t.reason else "Cancelled",false)
+                t.riderName?.let { Text("Delivered by $it",color=palette.muted) }
+                if(t.rating>0) Row(Modifier.clearAndSetSemantics { contentDescription="${t.rating} out of 5 stars from the customer" },Arrangement.spacedBy(4.dp)){ Glyph(R.drawable.ic_star,size=20.dp);Text("${t.rating} from the customer") }
+            } } }
+        }
     }
 }
 @Composable private fun Sales(m:Store,back:()->Unit){
-    BackHandler(onBack=back)
     // A finished order leaves the board, so count again then, and each minute so the day can change.
     LaunchedEffect(m.tickets){ while(true){ m.count();delay(60000) } }
-    Page({ Quiet("Back to menu",Modifier.fillMaxWidth(),back) }){
+    Page(back=back){
         Title("Sales","What customers paid for completed orders, including delivery.")
         Takings(m.sales,m.offline,"order",R.drawable.sales_empty,"An order counts once it’s handed over.")
     }
-}
-@Composable private fun Saved(on:Boolean)=AnimatedVisibility(on,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
-    Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
 }
 @Composable private fun picker(use:(android.net.Uri)->Unit):()->Unit {
     val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){ if(it!=null) use(it) }
@@ -263,78 +351,55 @@ private val names=listOf("New","Cooking","Ready")
 /** The photo just chosen, else the one in use. */
 @Composable private fun Chosen(new:ByteArray?,old:String?,open:()->Unit){
     val photo=remember(new){ new?.let { BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap() } }
-    AnimatedContent(photo,Modifier.fillMaxWidth().height(200.dp).clip(Round).background(palette.cream).clickable(onClickLabel="Choose a photo",onClick=open),
-        transitionSpec={ (scaleIn(Motion.settle(),.9f)+fadeIn()) togetherWith fadeOut() },label="photo"){
+    AnimatedContent(photo,Modifier.fillMaxWidth().height(200.dp).clip(Round).background(palette.fill).clickable(onClickLabel="Choose a photo",onClick=open),
+        transitionSpec={ fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },label="photo"){
         if(it!=null) Image(it,"Your photo",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
         else if(old!=null) Photo(old,Modifier.fillMaxSize())
         else Image(painterResource(R.drawable.menu_empty),null,Modifier.fillMaxSize().padding(12.dp))
     }
 }
 /** The big photo customers see. A new one is shown here first, and only goes out when the shop says so. */
-@Composable private fun Cover(m:Store){
-    val shop=m.shop?:return
+@Composable private fun Cover(m:Store,back:()->Unit){
     val new=m.cover
     val open=picker { m.choose(it){ small-> m.cover=small } }
-    Panel {
-        Text("Shop photo",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
-        Text(if(new==null) "The big picture on the home screen and your page." else "Customers don’t see this one yet.",color=palette.muted)
-        Chosen(new,shop.art,open)
-        if(new!=null){
-            Big(if(m.busy) "Saving…" else "Use this photo",!m.busy){ m.cover(new) }
-            Quiet("Cancel",Modifier.fillMaxWidth()){ m.cover=null }
-        } else FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet("Change photo",tap=open)
-            Saved(m.saved=="cover")
-        }
+    Page({
+        Problem(m.error)
+        if(new!=null) Big("Use this photo",busy=m.busy){ m.cover(new) }
+        Quiet(if(new==null) "Change photo" else "Choose another",Modifier.fillMaxWidth(),R.drawable.ic_camera,!m.busy,open)
+    },back){
+        Title("Shop photo",if(new==null) "The big picture on the home screen and your page." else "Customers don’t see this one yet.")
+        Chosen(new,m.shop?.art,open)
     }
 }
-@Composable private fun Phone(m:Store){
-    var text by rememberSaveable(m.shop?.phone){ mutableStateOf(m.shop?.phone.orEmpty()) }
-    Panel {
-        Text("Phone number",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
-        Text("Customers and riders can call it while they have an order with you.",color=palette.muted)
-        Entry("Phone number",text,LocalTextStyle.current,KeyboardOptions(keyboardType=KeyboardType.Phone)){ text=it }
-        if(text!=m.shop?.phone.orEmpty()) Big(if(m.busy) "Saving…" else "Save number",!m.busy){ m.phone(text.trim()) }
-        Saved(m.saved=="phone")
+@Composable private fun Phone(m:Store,back:()->Unit){
+    var text by rememberSaveable { mutableStateOf(m.shop?.phone.orEmpty()) }
+    Page({
+        Problem(m.error)
+        Big("Save number",text!=m.shop?.phone.orEmpty(),m.busy){ m.phone(text.trim()) }
+    },back){
+        Title("Phone number","Customers and riders can call it while they have an order with you.")
+        Entry("Phone number",text,keys=KeyboardOptions(keyboardType=KeyboardType.Phone)){ text=it }
     }
 }
-@Composable private fun Hours(m:Store){
-    val hours=m.shop?.hours
-    Panel {
-        Text("Opening hours",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
-        if(hours==null) Text("Not set. Customers can order whenever your shop isn’t paused.",color=palette.muted)
-        else Daily(hours)
-        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet(if(hours==null) "Set hours" else "Change hours"){ m.hours=hours?:List(7){ listOf("10:00","22:00") } }
-            if(hours!=null) TextButton({m.hours(null)},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Clear hours",color=palette.sambal,fontSize=16.sp)}
-            Saved(m.saved=="hours")
-        }
-    }
-}
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Week(m:Store,hours:List<List<String>?>){
+@Composable private fun Week(m:Store,hours:List<List<String>?>,back:()->Unit){
     // The day, and 0 for when it opens or 1 for when it closes.
     var pick by remember { mutableStateOf<Pair<Int,Int>?>(null) }
     fun set(n:Int,d:List<String>?){ m.hours=hours.toMutableList().also { it[n]=d } }
-    BackHandler { m.hours=null }
     Page({
-        Big(if(m.busy) "Saving…" else "Save",!m.busy && hours.any { it!=null }){ m.hours(hours) }
-        Quiet("Cancel",Modifier.fillMaxWidth()){ m.hours=null }
-    }){
+        Problem(m.error)
+        Big("Save hours",hours.any { it!=null } && hours!=m.shop?.hours,m.busy){ m.hours(hours) }
+        if(m.shop?.hours!=null) Plain("Clear hours",Modifier.fillMaxWidth(),true,!m.busy){ m.hours(null) }
+    },back){
         Title("Opening hours","Customers can only order in these hours. Pause still closes your shop at any time.")
-        hours.forEachIndexed { n,d-> Panel {
-            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(d!=null,role=Role.Switch){ set(n,if(it) listOf("10:00","22:00") else null) },
-                verticalAlignment=Alignment.CenterVertically){
-                Text(days[n],Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold)
-                Switch(d!=null,null)
-            }
-            if(d==null) Text("Closed",color=palette.muted) else {
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Column { hours.forEachIndexed { n,d->
+            if(n>0) HorizontalDivider()
+            Column(Modifier.animateContentSize(Motion.move()).padding(bottom=if(d==null) 0.dp else 12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Toggle(days[n],if(d==null) "Closed" else if(d[0]==d[1]) "Open 24 hours" else if(d[1]<d[0]) "Closes the next day" else null,d!=null){ set(n,if(it) listOf("10:00","22:00") else null) }
+                if(d!=null) FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Quiet("Opens "+clock(d[0])){ pick=n to 0 }
                     Quiet("Closes "+clock(d[1])){ pick=n to 1 }
                 }
-                if(d[1]<=d[0]) Text(if(d[0]==d[1]) "Open 24 hours" else "Closes the next day",color=palette.muted)
-                if(n==0) TextButton({m.hours=List(7){ d }},Modifier.heightIn(min=48.dp)){Text("Copy Monday to every day",color=palette.ink,fontSize=16.sp)}
+                if(d!=null && n==0) Plain("Copy Monday to every day"){ m.hours=List(7){ d } }
             }
         } }
     }
@@ -342,56 +407,43 @@ private val names=listOf("New","Cooking","Ready")
         val d=hours[n]?:return@let
         val state=rememberTimePickerState(d[k].take(2).toInt(),d[k].takeLast(2).toInt(),false)
         AlertDialog({pick=null},title={Text(days[n]+if(k==0) " opens at" else " closes at")},text={
-            Column(Modifier.verticalScroll(rememberScrollState())){ TimePicker(state,colors=TimePickerDefaults.colors(clockDialColor=palette.surface)) }
-        },confirmButton={Button({
+            Column(Modifier.verticalScroll(rememberScrollState())){ TimePicker(state,colors=TimePickerDefaults.colors(clockDialColor=palette.fill)) }
+        },confirmButton={ Plain("Choose"){
             val t="%02d:%02d".format(java.util.Locale.ROOT,state.hour,state.minute)
             set(n,if(k==0) listOf(t,d[1]) else listOf(d[0],t));pick=null
-        }){Text("Choose",fontWeight=FontWeight.Bold)}},dismissButton={TextButton({pick=null}){Text("Cancel",color=palette.ink)}})
+        } },dismissButton={ Plain("Cancel"){pick=null} })
     }
 }
 /** The shop's halal certificate, and where checking it has got to. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Halal(m:Store){
+@Composable private fun Halal(m:Store,back:()->Unit){
     val shop=m.shop?:return
     val old=shop.halal
     val claim=shop.claim
     val today=java.time.LocalDate.now().toString()
-    var edit by rememberSaveable { mutableStateOf(false) }
     var days by rememberSaveable { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
-    // Kept after sending, so a refused number can be corrected.
-    var number by rememberSaveable { mutableStateOf("") }
-    var until by rememberSaveable { mutableStateOf("") }
-    Panel {
-        Text("Halal certificate",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
-        if(old!=null){
+    var number by rememberSaveable { mutableStateOf(claim?.number.orEmpty()) }
+    var until by rememberSaveable { mutableStateOf(claim?.until.orEmpty()) }
+    Page({
+        Problem(m.error)
+        Big("Send to check",number.trim().length>2 && until!="" && (claim==null || claim.refused || number!=claim.number || until!=claim.until),m.busy){ m.halal(Certificate(number,until)) }
+        if(old!=null || claim!=null) Plain("Remove certificate",Modifier.fillMaxWidth(),true,!m.busy){ask=true}
+    },back){
+        Title("Halal certificate","In Malaysia, only certified restaurants can be called halal. Customers see it once we’ve checked your certificate.")
+        if(old!=null) Panel {
             val ended=old.until<today
-            Text(if(ended) "Expired on ${old.day}" else "✓ Halal certified until ${old.day}",color=if(ended) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
+            Mark(if(ended) "Expired on ${old.day}" else "Halal certified until ${old.day}",!ended)
             Text(old.number,color=palette.muted)
         }
-        if(claim!=null){
-            Text(if(claim.refused) "We couldn’t confirm this one. Check the details and send it again." else "Being checked by Foodify",
-                color=if(claim.refused) palette.sambal else palette.ink,fontWeight=FontWeight.Bold)
-            Text("${claim.number} · until ${claim.day}",color=palette.muted)
+        if(claim!=null) Panel {
+            Mark(if(claim.refused) "We couldn’t confirm this one. Check the details and send it again." else "Being checked by Foodify",if(claim.refused) false else null)
+            Text("${claim.number}  ·  until ${claim.day}",color=palette.muted)
         }
-        if(old==null && claim==null) Text("In Malaysia, only certified restaurants can be called halal. Customers see it once we’ve checked your certificate.",color=palette.muted)
-        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet(if(claim!=null) "Change details" else if(old!=null) "Renew" else "Add certificate"){
-                if(claim!=null){ number=claim.number;until=claim.until }
-                edit=true
-            }
-            if(old!=null || claim!=null) TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
-            Saved(m.saved=="halal")
-        }
+        Section(if(old!=null || claim!=null) "New details" else "Your certificate")
+        Text("Copy these from your JAKIM or state certificate.",color=palette.muted)
+        Entry("Certificate number",number,keys=KeyboardOptions(capitalization=KeyboardCapitalization.Characters)){ number=it.take(60) }
+        Quiet(if(until=="") "Choose expiry date" else "Expires "+Certificate("",until).day,Modifier.fillMaxWidth(),R.drawable.ic_clock){ days=true }
     }
-    if(edit && !days) AlertDialog({edit=false},title={Text("Halal certificate")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("Copy these from your JAKIM or state certificate.")
-            Entry("Certificate number",number,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Characters)){ number=it.take(60) }
-            Quiet(if(until=="") "Choose expiry date" else "Expires "+Certificate("",until).day,Modifier.fillMaxWidth()){ days=true }
-        }
-    },confirmButton={Button({edit=false;m.halal(Certificate(number,until))},enabled=!m.busy && number.trim().length>2 && until!=""){Text("Send to check",fontWeight=FontWeight.Bold)}},
-        dismissButton={TextButton({edit=false}){Text("Cancel",color=palette.ink)}})
     if(days){
         val now=java.time.LocalDate.now()
         val day=86400000L
@@ -399,104 +451,64 @@ private val names=listOf("New","Cooking","Ready")
             yearRange=now.year..now.year+3,selectableDates=object:SelectableDates {
                 override fun isSelectableDate(utcTimeMillis:Long)=utcTimeMillis/day>=now.toEpochDay()
             })
-        DatePickerDialog({days=false},confirmButton={TextButton({
+        DatePickerDialog({days=false},confirmButton={ Plain("Choose",enabled=pick.selectedDateMillis!=null){
             until=java.time.LocalDate.ofEpochDay(pick.selectedDateMillis!!/day).toString();days=false
-        },enabled=pick.selectedDateMillis!=null){Text("Choose",color=palette.ink)}},
-            dismissButton={TextButton({days=false}){Text("Cancel",color=palette.ink)}}){ DatePicker(pick,colors=DatePickerDefaults.colors(todayContentColor=palette.ink)) }
+        } },dismissButton={ Plain("Cancel"){days=false} }){ DatePicker(pick,colors=DatePickerDefaults.colors(todayContentColor=palette.ink)) }
     }
-    if(ask) AlertDialog({ask=false},title={Text("Remove your halal certificate?")},
-        text={Text("Customers stop seeing your shop as halal certified. To show it again, you’ll need another check.")},
-        confirmButton={TextButton({ask=false;m.halal(null)}){Text("Remove",color=palette.sambal)}},
-        dismissButton={TextButton({ask=false}){Text("Keep it",color=palette.ink)}})
-}
-@Composable private fun Item(m:Store,d:Dish){
-    var edit by rememberSaveable { mutableStateOf(false) }
-    var ask by remember { mutableStateOf(false) }
-    val dim by animateFloatAsState(if(d.sold) .45f else 1f,Motion.settle(),label="dim")
-    Panel {
-        Row(Modifier.graphicsLayer { alpha=dim },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            Photo(d.art,Modifier.size(72.dp,64.dp).clip(Round))
-            Column {
-                Text(d.name,fontSize=19.sp,fontWeight=FontWeight.Bold)
-                Text(rm(d.price),fontSize=17.sp)
-                if(d.custom) Text(listOf(d.sizes.size to "size",d.extras.size to "extra").filter { it.first>0 }
-                    .joinToString(" · "){ (n,w)-> "$n $w"+if(n==1) "" else "s" },color=palette.muted)
-            }
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(!d.sold,enabled=!m.busy,role=Role.Switch){ m.sold(d,!it) },
-            verticalAlignment=Alignment.CenterVertically){
-            Text(if(d.sold) "Sold out" else "Available",Modifier.weight(1f),color=if(d.sold) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
-            Switch(!d.sold,null,enabled=!m.busy)
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(d.veg,enabled=!m.busy,role=Role.Switch){ m.veg(d,it) },
-            verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){ Text("Vegetarian",fontWeight=FontWeight.Bold);Text("No meat, poultry or seafood",fontSize=14.sp,color=palette.muted) }
-            Switch(d.veg,null,enabled=!m.busy)
-        }
-        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Quiet("Edit details"){ m.draft=Draft(d) }
-            Quiet("Change price"){ edit=true }
-            Quiet("Sizes & extras"){ m.options=Options(d.id,d.sizes,d.extras) }
-            TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
-            Saved(m.saved==d.id)
-        }
-    }
-    if(edit) Price(d,{ edit=false }){ edit=false;m.price(d,it) }
-    if(ask) AlertDialog({ask=false},title={Text("Remove ${d.name}?")},
-        text={Text("It leaves your menu for good, with its photo. Orders you already have keep it. If it’s only run out, mark it sold out.")},
-        confirmButton={TextButton({ask=false;m.remove(d)}){Text("Remove",color=palette.sambal)}},
-        dismissButton={TextButton({ask=false}){Text("Keep it",color=palette.ink)}})
+    if(ask) Confirm("Remove your halal certificate?","Customers stop seeing your shop as halal certified. To show it again, you’ll need another check.","Remove","Keep it",close={ask=false}){ m.halal(null) }
 }
 @Composable private fun NewDish(m:Store,d:Draft){
     val open=picker { m.choose(it){ small-> m.draft=m.draft?.copy(photo=small) } }
-    BackHandler { m.draft=null }
+    val words=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)
+    fun leave(){ m.draft=null }
+    BackHandler(onBack=::leave)
     Page({
-        if(d.old!=null) Big(if(m.busy) "Saving…" else "Save",!m.busy && d.name.isNotBlank() && (d.photo!=null || d.name!=d.old.name || d.detail!=d.old.detail)){ m.edit(d) }
-        else Big(if(m.busy) "Adding…" else "Add to menu",!m.busy && d.photo!=null && d.name.isNotBlank() && d.sen>0){ m.add(d) }
-        Quiet("Cancel",Modifier.fillMaxWidth()){ m.draft=null }
-    }){
+        Problem(m.error)
+        if(d.old!=null) Big("Save",d.name.isNotBlank() && (d.photo!=null || d.name!=d.old.name || d.detail!=d.old.detail),m.busy){ m.edit(d) }
+        else Big("Add to menu",d.photo!=null && d.name.isNotBlank() && d.sen>0,m.busy){ m.add(d) }
+    },::leave){
         Heading(if(d.old==null) "New dish" else "Edit dish")
         Chosen(d.photo,d.old?.art,open)
-        Quiet(if(d.photo==null && d.old==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),open)
-        Entry("Name",d.name,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(name=it.take(60)) }
-        Entry("Description (optional)",d.detail,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(detail=it.take(200)) }
+        Quiet(if(d.photo==null && d.old==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),R.drawable.ic_camera,tap=open)
+        Entry("Name",d.name,keys=words){ m.draft=d.copy(name=it.take(60)) }
+        Entry("Description (optional)",d.detail,keys=words,lines=4){ m.draft=d.copy(detail=it.take(200)) }
         if(d.old==null) Sen("Price, for example 1250 for RM 12.50",d.sen){ m.draft=d.copy(sen=it) }
     }
 }
 @Composable private fun Choices(m:Store,d:Dish,o:Options){
-    BackHandler { m.options=null }
+    fun leave(){ m.options=null }
+    BackHandler(onBack=::leave)
     Page({
-        Big(if(m.busy) "Saving…" else "Save",!m.busy && (o.sizes+o.extras).none { it.name.isBlank() }){ m.options(o) }
-        Quiet("Cancel",Modifier.fillMaxWidth()){ m.options=null }
-    }){
+        Problem(m.error)
+        Big("Save",(o.sizes+o.extras).none { it.name.isBlank() } && (o.sizes!=d.sizes || o.extras!=d.extras),m.busy){ m.options(o) }
+    },::leave){
         Title(d.name,"The dish is ${rm(d.price)}. Each size or extra can add to that.")
         ChoiceList("Sizes","Customers must pick one","Add a size",o.sizes,6,d.price){ m.options=o.copy(sizes=it) }
         ChoiceList("Extras","Customers can pick any","Add an extra",o.extras,20,null){ m.options=o.copy(extras=it) }
     }
 }
 @Composable private fun ChoiceList(title:String,rule:String,more:String,list:List<Choice>,most:Int,base:Int?,change:(List<Choice>)->Unit){
-    Column(Modifier.semantics(mergeDescendants=true){heading()}){ Text(title,fontSize=22.sp,fontWeight=FontWeight.ExtraBold);Text(rule,color=palette.muted) }
+    Column(Modifier.semantics(mergeDescendants=true){heading()}){ Text(title,style=Type.head);Text(rule,color=palette.muted) }
     list.forEachIndexed { n,c->
         fun set(new:Choice)=change(list.toMutableList().also { it[n]=new })
         Panel {
-            Entry("Name",c.name,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ set(c.copy(name=it.take(40))) }
+            Entry("Name",c.name,keys=KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ set(c.copy(name=it.take(40))) }
             Sen("Adds, for example 250 for RM 2.50",c.price){ set(c.copy(price=it)) }
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text(if(base!=null) "Customers pay "+rm(base+c.price) else if(c.price==0) "Free" else "",Modifier.weight(1f),color=palette.muted)
-                TextButton({change(list.filterIndexed { k,_-> k!=n })},Modifier.heightIn(min=48.dp)){Text("Remove",color=palette.sambal,fontSize=16.sp)}
+                Plain("Remove",danger=true){ change(list.filterIndexed { k,_-> k!=n }) }
             }
         }
     }
-    if(list.size<most) Quiet(more,Modifier.fillMaxWidth()){ change(list+Choice("",0)) }
+    if(list.size<most) Quiet(more,Modifier.fillMaxWidth(),R.drawable.ic_add){ change(list+Choice("",0)) }
 }
 /** Digits fill in from the right, as on a card machine, so there is no decimal point to get wrong. */
 @Composable private fun Sen(label:String,sen:Int,modifier:Modifier=Modifier,change:(Int)->Unit){
-    OutlinedTextField(TextFieldValue(rm(sen),TextRange(rm(sen).length)),{ typed->
+    TextField(TextFieldValue(rm(sen),TextRange(rm(sen).length)),{ typed->
         typed.text.filter(Char::isDigit).toIntOrNull()?.let { if(it<=100000) change(it) }
-    },modifier.fillMaxWidth(),label={Text(label)},singleLine=true,
-        textStyle=LocalTextStyle.current.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center),
-        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
-        colors=OutlinedTextFieldDefaults.colors(focusedLabelColor=palette.ink,focusedBorderColor=palette.ink,cursorColor=palette.ink))
+    },modifier.fillMaxWidth(),label={Text(label)},singleLine=true,textStyle=Type.title,shape=Soft,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+        colors=TextFieldDefaults.colors(focusedContainerColor=palette.fill,unfocusedContainerColor=palette.fill,cursorColor=palette.ink,
+            focusedLabelColor=palette.muted,unfocusedLabelColor=palette.muted,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
 }
 @Composable private fun Price(d:Dish,close:()->Unit,save:(Int)->Unit){
     var sen by rememberSaveable { mutableIntStateOf(0) }
@@ -507,104 +519,78 @@ private val names=listOf("New","Cooking","Ready")
             Text("Now ${rm(d.price)}. Type the new price, for example 1250 for RM 12.50.")
             Sen("New price",sen,Modifier.focusRequester(focus)){ sen=it }
         }
-    },confirmButton={ Button({save(sen)},enabled=sen>0 && sen!=d.price){Text(if(sen>0) "Save ${rm(sen)}" else "Save",fontWeight=FontWeight.Bold)} },
-        dismissButton={TextButton(close){Text("Cancel",color=palette.ink)}})
+    },confirmButton={ Plain(if(sen>0) "Save ${rm(sen)}" else "Save",enabled=sen>0 && sen!=d.price){save(sen)} },dismissButton={ Plain("Cancel",tap=close) })
 }
 
 /** One stage of the kitchen. */
 @Composable private fun Lane(m:Store,stage:Int,list:List<Ticket>,now:Long){
-    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        if(list.isEmpty()) item("empty"){ Box(Modifier.animateItem().padding(8.dp)){ if(m.loaded) Empty(m,stage) } }
-        else if(stage==1) item("scene"){
-            Box(Modifier.animateItem().fillMaxWidth().height(150.dp)){ Art(R.drawable.shop_kitchen);Steam() }
-        }
-        items(list,{it.id}){ t->
-            Box(Modifier.animateItem(fadeInSpec=Motion.settle(),placementSpec=Motion.settle(),fadeOutSpec=Motion.snap())){
-                when(stage){ 0 -> Fresh(m,t,now);1 -> Cooking(m,t,now);else -> Ready(m,t) }
-            }
-        }
+    LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp,16.dp,16.dp,24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        if(list.isEmpty()) item("empty"){ Box(Modifier.animateItem(Motion.fade(),Motion.move(),Motion.fade())){ if(m.loaded) Empty(m,stage) } }
+        // A ticket fades in where it belongs, and the rest slide to make room.
+        items(list,{it.id}){ t-> Box(Modifier.animateItem(Motion.fade(),Motion.move(),Motion.fade())){
+            when(stage){ 0 -> Fresh(m,t,now);1 -> Cooking(m,t,now);else -> Ready(m,t) }
+        } }
     }
 }
 @Composable private fun Empty(m:Store,stage:Int){
     val closed=m.shop?.away!=null
     val shut=m.shop?.let { if(it.closed) null else it.shut }
-    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-        when {
-            stage==1 -> Notice(R.drawable.shop_kitchen,"Nothing cooking","Orders you accept appear here.")
-            stage==2 -> Notice(R.drawable.rider_pickup,"Nothing to hand over","Packed orders wait here to be collected.")
-            else -> {
-                Box(Modifier.fillMaxWidth().height(230.dp)){ Drift(if(closed) R.drawable.shop_closed else R.drawable.shop_open) }
-                Text(if(shut!=null) "Closed now" else if(closed) "Orders are paused" else "Open and waiting",fontSize=20.sp,fontWeight=FontWeight.Bold)
-                Text(if(shut!=null) "$shut. Change your hours in Menu." else if(closed) "Customers can’t order until you open." else "New orders ring here. Keep Foodify open on this screen.",
-                    color=palette.muted,textAlign=TextAlign.Center)
-                TextButton({m.signOut()},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Sign out",color=palette.muted)}
-            }
-        }
+    when {
+        stage==1 -> Notice(R.drawable.shop_kitchen,"Nothing cooking","Orders you accept appear here.")
+        stage==2 -> Notice(R.drawable.rider_pickup,"Nothing to hand over","Packed orders wait here to be collected.")
+        else -> Notice(if(closed) R.drawable.shop_closed else R.drawable.shop_open,if(shut!=null) "Closed now" else if(closed) "Orders are paused" else "Open and waiting",
+            if(shut!=null) "Change your hours in Shop." else if(closed) "Customers can’t order until you open." else "New orders ring here. Keep Foodify open on this screen.")
     }
 }
 
 @Composable private fun Slip(m:Store,t:Ticket,side:@Composable ()->Unit,content:@Composable ColumnScope.()->Unit){
     Panel {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Column(Modifier.weight(1f)){
-                Text(t.number,fontSize=19.sp,fontWeight=FontWeight.ExtraBold)
-                Text((if(t.pickup) "Pickup" else "Delivery")+" · "+t.name,color=palette.muted)
+                Text(t.number,style=Type.head)
+                Text((if(t.pickup) "Pickup" else "Delivery")+"  ·  "+t.name,color=palette.muted)
             }
             side()
         }
-        // Orders from before sizes and extras have no lines.
-        if(t.lines.isEmpty()) t.summary.split(Regex(", (?=\\d+ × )")).forEach { Text(it,fontSize=20.sp,fontWeight=FontWeight.SemiBold) }
+        HorizontalDivider()
+        // Read from across a kitchen, so the dishes are the largest text on the ticket.
+        if(t.lines.isEmpty()) t.summary.split(Regex(", (?=\\d+ × )")).forEach { Text(it,style=Type.head) } // Orders from before sizes and extras have no lines.
         t.lines.forEach { l-> Column {
-            Text("${l.qty} × ${l.name}",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-            l.chosen.forEach { Text("+ $it",Modifier.padding(start=28.dp),fontSize=18.sp) }
-            if(l.note!="") Text("“${l.note}”",Modifier.padding(start=28.dp),fontSize=18.sp,color=palette.sambal,fontWeight=FontWeight.Bold)
+            Text("${l.qty} × ${l.name}",style=Type.head)
+            l.chosen.forEach { Text("+ $it",Modifier.padding(start=28.dp),style=Type.body) }
+            if(l.note!="") Text("“${l.note}”",Modifier.padding(start=28.dp),color=palette.danger,style=Type.strong)
         } }
-        if(t.note!="") Text("Note: "+t.note,Modifier.fillMaxWidth().border(1.5.dp,palette.sambal,Round).padding(12.dp),fontWeight=FontWeight.Bold)
+        if(t.note!="") Text("Note: "+t.note,Modifier.fillMaxWidth().background(palette.fill,Soft).padding(12.dp),style=Type.strong)
         content()
-        if(t.lat!=null && t.lng!=null){
-            val context=LocalContext.current
-            // shortcut: opens the phone's own map app, embed a map once a map service is chosen
-            Quiet("See rider on a map",Modifier.fillMaxWidth()){
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:${t.lat},${t.lng}?q=${t.lat},${t.lng}(Rider)"))) }
-                    .onFailure { m.error="No map app is installed." }
-            }
-        }
-        Together(m.api,t.id,"staff",t.status,listOfNotNull(Person("buyer",t.name,t.phone),t.riderName?.let { Person("rider",it,t.riderPhone) }),t.rated,t.messages)
+        if(t.lat!=null && t.lng!=null) LiveMap(t.from,t.to,Modifier.fillMaxWidth().height(200.dp).clip(Soft),listOf(t.lat,t.lng),t.riderKind=="walker",t.path,t.road,t.step,t.status=="On the way",still=true)
+        Together(m.api,t.id,"staff",t.status,listOfNotNull(Person("buyer",t.name,t.phone),t.riderName?.let { Person("rider",it,t.riderPhone,t.riderKind=="walker") }),t.rated,t.messages)
     }
 }
 private val reasons=listOf("Too busy right now","Something is sold out","Closing soon")
 @Composable private fun Fresh(m:Store,t:Ticket,now:Long){
     var ask by remember { mutableStateOf(false) }
     var mins by rememberSaveable { mutableIntStateOf(m.usual) }
-    var landed by rememberSaveable { mutableStateOf(false) }
-    val drop=remember { Animatable(if(landed) 0f else -70f) }
-    LaunchedEffect(Unit){ landed=true;drop.animateTo(0f,Motion.pop()) }
-    Box(Modifier.graphicsLayer { translationY=drop.value.dp.toPx() }){
-        Slip(m,t,{ Text("Waiting "+span(now-t.placed),color=palette.sambal,fontWeight=FontWeight.Bold) }){
-            Text(rm(t.total)+" in cash",color=palette.muted)
-            Text("Minutes until ready",Modifier.padding(top=4.dp),fontWeight=FontWeight.Bold)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf(10,15,20,30,45).forEach { n->
-                    FilterChip(mins==n,{mins=n},{Text("$n",Modifier.padding(vertical=12.dp),color=if(mins==n) OnMango else palette.ink,fontSize=17.sp,fontWeight=FontWeight.Bold)},
-                        Modifier.semantics { contentDescription="$n minutes" },shape=CircleShape)
-                }
-            }
-            Big("Accept",!m.busy){ m.accept(t,mins) }
-            TextButton({ask=true},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!m.busy){Text("Decline",color=palette.sambal,fontSize=16.sp)}
+    Slip(m,t,{ Column(horizontalAlignment=Alignment.End){ Text("Waiting",style=Type.small,color=palette.muted);Text(wait(now-t.placed),style=Type.head.copy(fontFeatureSettings="tnum")) } }){
+        Text(rm(t.total)+" in cash",color=palette.muted)
+        Text("Minutes until ready",style=Type.strong)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            listOf(10,15,20,30,45).forEach { n-> Box(Modifier.semantics(mergeDescendants=true){ contentDescription="$n minutes" }){ Chip("$n",mins==n){mins=n} } }
         }
+        Big("Accept",!m.busy){ m.accept(t,mins) }
+        Plain("Decline",Modifier.fillMaxWidth(),true,!m.busy){ask=true}
     }
     if(ask) AlertDialog({ask=false},title={Text("Decline ${t.number}?")},text={
         Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("The customer sees the reason you choose.")
+            Text("The customer sees the reason you choose.",color=palette.muted)
             reasons.forEach { why-> Quiet(why,Modifier.fillMaxWidth()){ ask=false;m.decline(t,why) } }
         }
-    },confirmButton={TextButton({ask=false}){Text("Keep order",color=palette.ink)}})
+    },confirmButton={ Plain("Keep order"){ask=false} })
 }
-private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Locale.US,it/60,it%60) }
+private fun wait(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Locale.US,it/60,it%60) }
 
 @Composable private fun Cooking(m:Store,t:Ticket,now:Long){
     Slip(m,t,{ t.due?.let { Timer(it-now,t.mins*60) } }){
-        t.riderName?.let { Text("$it is coming to collect.",color=palette.pandan,fontWeight=FontWeight.Bold) }
+        t.riderName?.let { Mark("$it is coming to collect",true) }
         Big("Packed and ready",!m.busy){ m.advance(t,"Ready") }
     }
 }
@@ -613,19 +599,18 @@ private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Loc
     val late=left<0
     val part by animateFloatAsState((1-left/whole.toFloat()).coerceIn(0f,1f),tween(1000,easing=LinearEasing),label="timer")
     val track=palette.line
-    val ink=if(late) palette.sambal else Mango
+    val ink=if(late) palette.danger else palette.ink
     val minutes=if(late) (-left)/60 else (left+59)/60
-    Box(Modifier.size(68.dp*LocalDensity.current.fontScale.coerceIn(1f,1.6f)).drawBehind {
-        val pen=Stroke(7.dp.toPx(),cap=StrokeCap.Round)
-        val edge=pen.width/2
-        val box=androidx.compose.ui.geometry.Size(size.width-pen.width,size.height-pen.width)
-        val at=androidx.compose.ui.geometry.Offset(edge,edge)
+    Box(Modifier.size(64.dp*LocalDensity.current.fontScale.coerceIn(1f,1.6f)).drawBehind {
+        val pen=Stroke(5.dp.toPx(),cap=StrokeCap.Round)
+        val box=Size(size.width-pen.width,size.height-pen.width)
+        val at=Offset(pen.width/2,pen.width/2)
         drawArc(track,0f,360f,false,at,box,style=pen)
         drawArc(ink,-90f,360*part,false,at,box,style=pen)
     }.clearAndSetSemantics { contentDescription=if(late) "$minutes minutes late" else "$minutes minutes left" },contentAlignment=Alignment.Center){
         Column(horizontalAlignment=Alignment.CenterHorizontally){
-            Text("$minutes",fontSize=19.sp,lineHeight=20.sp,fontWeight=FontWeight.ExtraBold,color=if(late) palette.sambal else palette.ink)
-            Text(if(late) "late" else "min",fontSize=12.sp,lineHeight=13.sp,color=if(late) palette.sambal else palette.muted)
+            Text("$minutes",style=Type.head.copy(lineHeight=20.sp),color=ink)
+            Text(if(late) "late" else "min",style=Type.small.copy(lineHeight=13.sp),color=if(late) palette.danger else palette.muted)
         }
     }
 }
@@ -635,34 +620,23 @@ private fun span(s:Long)=s.coerceAtLeast(0).let { "%d:%02d".format(java.util.Loc
     Slip(m,t,{}){
         when {
             t.pickup -> {
-                Text("Check the order number on the customer’s phone.")
-                Big("Collected · take ${rm(t.total)}",!m.busy){ m.advance(t,"Completed") }
+                Text("Check the order number on the customer’s phone.",color=palette.muted)
+                Big("Collected",!m.busy,amount=rm(t.total)){ m.advance(t,"Completed") }
             }
             t.status=="On the way" -> {
-                Text("You’re delivering this one",color=palette.pandan,fontWeight=FontWeight.Bold)
+                Mark("You’re delivering this one",true)
                 Text(t.address)
-                Big("Delivered · take ${rm(t.total)}",!m.busy){ m.advance(t,"Completed") }
+                Big("Delivered",!m.busy,amount=rm(t.total)){ m.advance(t,"Completed") }
             }
-            t.code!=null -> {
-                Text("Give this code to ${t.riderName}",fontWeight=FontWeight.Bold)
-                Code(t.code)
+            t.code!=null -> Column(Modifier.fillMaxWidth().background(Mango,Soft).padding(12.dp).semantics(mergeDescendants=true){},horizontalAlignment=Alignment.CenterHorizontally){
+                Text("Give this code to ${t.riderName}",color=OnMango,style=Type.label)
+                Text(t.code,Modifier.semantics { contentDescription="Pickup code "+t.code.toList().joinToString(" ") },color=OnMango,style=Type.display.copy(letterSpacing=8.sp))
             }
             else -> {
-                Text("Waiting for a rider",color=palette.muted,fontWeight=FontWeight.Bold)
+                Mark("Waiting for a rider",null)
                 Quiet("Deliver it yourself",Modifier.fillMaxWidth()){ ask=true }
             }
         }
     }
-    if(ask) AlertDialog({ask=false},title={Text("Deliver ${t.number} yourself?")},text={Text("Riders will no longer be offered this order.")},
-        confirmButton={TextButton({ask=false;m.advance(t,"On the way")}){Text("Deliver it",color=palette.ink)}},
-        dismissButton={TextButton({ask=false}){Text("Wait for a rider",color=palette.ink)}})
-}
-/** Flips in when a rider takes the order. */
-@Composable private fun Code(code:String){
-    var shown by rememberSaveable(code){ mutableStateOf(false) }
-    val turn by animateFloatAsState(if(shown) 0f else -90f,Motion.pop(),label="flip")
-    LaunchedEffect(code){ shown=true }
-    Text(code,Modifier.fillMaxWidth().graphicsLayer { rotationX=turn;cameraDistance=14f }.background(Mango,Round).padding(12.dp)
-        .semantics { contentDescription="Pickup code "+code.toList().joinToString(" ") },
-        color=OnMango,fontSize=44.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=12.sp,textAlign=TextAlign.Center)
+    if(ask) Confirm("Deliver ${t.number} yourself?","Riders will no longer be offered this order.","Deliver it","Wait for a rider",danger=false,close={ask=false}){ m.advance(t,"On the way") }
 }

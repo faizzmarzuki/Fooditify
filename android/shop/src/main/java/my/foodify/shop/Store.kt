@@ -16,7 +16,12 @@ import my.foodify.core.*
     val name:String,val phone:String="",val address:String="",val note:String="",val lines:List<Cook> = emptyList(),
     val riderName:String?=null,val riderPhone:String="",val code:String?=null,
     /** Where the rider is, from accepting until the order ends. */
-    val lat:Double?=null,val lng:Double?=null,val rated:Map<String,Int> = emptyMap(),val messages:Int=0,
+    val lat:Double?=null,val lng:Double?=null,
+    /** Where the shop and the customer's door are. */
+    val from:List<Double>?=null,val to:List<Double>?=null,
+    /** The line between them, whether it follows roads, and how far along it the food is. */
+    val path:List<List<Double>> = emptyList(),val road:Boolean=false,val step:Double?=null,val riderKind:String?=null,
+    val rated:Map<String,Int> = emptyMap(),val messages:Int=0,
     /** The time the shop gave itself, and when that runs out in seconds since 1970. */
     val mins:Int=0,val due:Long?=null,
     /** The customer's stars, 0 without any, and why the shop declined it. */
@@ -67,7 +72,7 @@ class Store(app:Application):AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-    /** Counts failures, so the same message can shake again. */
+    /** Counts failures, so a repeated message starts its time again. */
     var fails by mutableIntStateOf(0)
         private set
     /** The dish whose change the server just confirmed. */

@@ -133,7 +133,7 @@ class Store(app:Application):AndroidViewModel(app) {
         tracking=placed
     }
     /** Finds the address with the phone's own lookup. */
-    // shortcut: trusts the first match, let the customer move a pin once Android has a map
+    // shortcut: trusts the first match, let the customer move a pin before real orders
     @Suppress("DEPRECATION") private suspend fun locate(address:String)=withContext(Dispatchers.IO){
         runCatching { android.location.Geocoder(getApplication()).getFromLocationName("$address, Malaysia",1)?.firstOrNull() }.getOrNull()
     }?.let { listOf(it.latitude,it.longitude) }

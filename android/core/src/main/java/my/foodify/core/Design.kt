@@ -1,82 +1,76 @@
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 package my.foodify.core
 
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.delay
 
-/** Brand colors. Values and contrast rules are in MILESTONE.md. */
-class Palette(val ink:Color,val muted:Color,val surface:Color,val cream:Color,val line:Color,val sambal:Color,val pandan:Color)
+/** Plain neutrals and one accent. Values, contrast and when to use each are in MILESTONE.md. */
+class Palette(val ink:Color,val muted:Color,val surface:Color,val fill:Color,val line:Color,val danger:Color,val good:Color)
 val Mango=Color(0xFFFFB81C)
 /** Text on mango in both themes. White on mango is unreadable. */
-val OnMango=Color(0xFF2E1F00)
-private val Day=Palette(OnMango,Color(0xFF6E5C40),Color.White,Color(0xFFFFF6E0),Color(0xFFEADFC8),Color(0xFFD7371B),Color(0xFF1B7F47))
-private val Night=Palette(Color(0xFFFFF3D6),Color(0xFFC9B793),Color(0xFF1D1505),Color(0xFF2C210C),Color(0xFF4A3A1B),Color(0xFFFF7A5C),Color(0xFF5CC98A))
+val OnMango=Color(0xFF1A1917)
+private val Day=Palette(OnMango,Color(0xFF6B6862),Color.White,Color(0xFFF5F4F2),Color(0xFFE6E4E0),Color(0xFFC8321A),Color(0xFF1B7F47))
+private val Night=Palette(Color(0xFFF5F4F2),Color(0xFFA8A49C),Color(0xFF141312),Color(0xFF211F1D),Color(0xFF35322E),Color(0xFFFF7A5C),Color(0xFF5CC98A))
 val palette:Palette @Composable @ReadOnlyComposable get()=if(isSystemInDarkTheme()) Night else Day
 
-/** Shared springs, matching Motion in ios/Core. */
-object Motion {
-    fun <T> snap()=spring<T>(.8f,440f)
-    fun <T> settle()=spring<T>(.85f,195f)
-    fun <T> pop()=spring<T>(.6f,158f)
+/** Every size of text. */
+object Type {
+    private fun of(size:Int,line:Int,weight:FontWeight,space:Double=0.0)=TextStyle(fontSize=size.sp,lineHeight=line.sp,fontWeight=weight,letterSpacing=space.sp)
+    val display=of(34,40,FontWeight.Bold,-.6)
+    val title=of(24,30,FontWeight.Bold,-.3)
+    val head=of(18,24,FontWeight.SemiBold,-.1)
+    val body=of(16,22,FontWeight.Normal)
+    val strong=of(16,22,FontWeight.SemiBold)
+    val label=of(14,20,FontWeight.Medium)
+    val small=of(13,18,FontWeight.Normal)
 }
-val Round=RoundedCornerShape(20.dp)
+/** Material's standard springs, which settle without bouncing. Nothing loops, and nothing moves only to decorate. */
+object Motion {
+    /** Things that change place or size. */
+    fun <T> move()=spring<T>(.9f,700f)
+    /** Small controls under a finger. */
+    fun <T> quick()=spring<T>(.9f,1400f)
+    /** Colour and opacity. */
+    fun <T> fade()=spring<T>(1f,1600f)
+    /** The old content is gone before the new one shows, so the two never blur together. */
+    fun through()=fadeIn(tween(210,90,LinearEasing)) togetherWith fadeOut(tween(90,easing=LinearEasing))
+    /** Into a detail page from the right, and back out the same way. */
+    fun drill(into:Boolean)=(slideInHorizontally(move()){ if(into) it else -it/4 } togetherWith slideOutHorizontally(move()){ if(into) -it/4 else it })
+        .apply { targetContentZIndex=if(into) 1f else -1f }
+}
+/** Cards and photos. */
+val Round=RoundedCornerShape(16.dp)
+/** Things inside a card, and fields. */
+val Soft=RoundedCornerShape(12.dp)
 
 @Composable fun FoodifyTheme(content:@Composable ()->Unit){
     val p=palette
     val base=if(isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-    MaterialExpressiveTheme(motionScheme=MotionScheme.expressive(),content=content,colorScheme=base.copy(
+    MaterialExpressiveTheme(motionScheme=MotionScheme.standard(),content=content,
+        shapes=Shapes(extraSmall=RoundedCornerShape(8.dp),small=RoundedCornerShape(8.dp),medium=Soft,large=Round,extraLarge=RoundedCornerShape(24.dp)),
+        typography=Typography(headlineSmall=Type.title,titleLarge=Type.title,titleMedium=Type.head,bodyLarge=Type.body,bodyMedium=Type.body,
+            bodySmall=Type.small,labelLarge=Type.strong,labelMedium=Type.label,labelSmall=Type.small),
+        colorScheme=base.copy(
         primary=Mango,onPrimary=OnMango,primaryContainer=Mango,onPrimaryContainer=OnMango,
-        secondary=p.ink,onSecondary=p.surface,secondaryContainer=Mango,onSecondaryContainer=OnMango,
-        tertiary=p.pandan,onTertiary=p.surface,tertiaryContainer=p.cream,onTertiaryContainer=p.ink,
-        error=p.sambal,onError=p.surface,errorContainer=p.cream,onErrorContainer=p.sambal,
+        secondary=p.ink,onSecondary=p.surface,secondaryContainer=p.ink,onSecondaryContainer=p.surface,
+        tertiary=p.good,onTertiary=p.surface,tertiaryContainer=p.fill,onTertiaryContainer=p.ink,
+        error=p.danger,onError=p.surface,errorContainer=p.fill,onErrorContainer=p.danger,
         background=p.surface,onBackground=p.ink,surface=p.surface,onSurface=p.ink,
-        surfaceVariant=p.cream,onSurfaceVariant=p.muted,surfaceTint=p.ink,surfaceBright=p.surface,surfaceDim=p.cream,
-        surfaceContainerLowest=p.surface,surfaceContainerLow=p.surface,surfaceContainer=p.cream,
-        surfaceContainerHigh=p.cream,surfaceContainerHighest=p.line,outline=p.muted,outlineVariant=p.line,
+        surfaceVariant=p.fill,onSurfaceVariant=p.muted,surfaceTint=p.ink,surfaceBright=p.surface,surfaceDim=p.fill,
+        surfaceContainerLowest=p.surface,surfaceContainerLow=p.surface,surfaceContainer=p.surface,
+        surfaceContainerHigh=p.surface,surfaceContainerHighest=p.fill,outline=p.muted,outlineVariant=p.line,
         inverseSurface=p.ink,inverseOnSurface=p.surface,inversePrimary=Mango))
 }
 @Composable fun Wordmark(modifier:Modifier){
     Image(painterResource(if(isSystemInDarkTheme()) R.drawable.foodify_light else R.drawable.foodify),"Foodify",modifier)
-}
-@Composable fun Heading(s:String){
-    Text(s,fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=palette.ink,lineHeight=34.sp)
-}
-@Composable fun Panel(content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxWidth().animateContentSize(Motion.settle()).background(palette.cream,Round).padding(16.dp),
-        verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
-}
-/** A tap that shrinks its card slightly under the finger. */
-@Composable fun Modifier.press(tap:()->Unit):Modifier {
-    val touch=remember { MutableInteractionSource() }
-    val down by touch.collectIsPressedAsState()
-    val scale by animateFloatAsState(if(down) .96f else 1f,Motion.snap(),label="press")
-    return graphicsLayer { scaleX=scale;scaleY=scale }.clickable(touch,null,onClick=tap)
-}
-/** Brings a row in after the ones above it, unless it has already been seen. */
-@Composable fun Modifier.settle(order:Int,seen:Boolean):Modifier {
-    val at=remember { Animatable(if(seen) 1f else 0f) }
-    LaunchedEffect(Unit){ delay(order.coerceAtMost(5)*60L);at.animateTo(1f,Motion.settle()) }
-    return graphicsLayer { alpha=at.value.coerceIn(0f,1f);translationY=(1-at.value)*28.dp.toPx() }
-}
-/** Fills an empty or failed screen. */
-@Composable fun Notice(@DrawableRes art:Int,title:String,detail:String){
-    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Image(painterResource(art),null,Modifier.widthIn(max=300.dp).fillMaxWidth().aspectRatio(4/3f))
-        Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
-        Text(detail,color=palette.muted,textAlign=TextAlign.Center)
-    }
 }
