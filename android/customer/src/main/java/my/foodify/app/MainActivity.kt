@@ -109,6 +109,7 @@ class MainActivity:ComponentActivity(){
         TextButton({m.go(0)}){Text("‹ Explore")}
         Heading("Your bag")
         if(pending!=null){
+            if(m.offline) Notice(R.drawable.no_connection,"No connection","Your order isn’t confirmed yet. Reconnect and retry.")
             Text("Waiting for confirmation · "+rm(pending.total))
             Button({m.send()},enabled=!m.busy){Text("Retry same order")}
         } else if(s!=null && m.count>0){
@@ -137,8 +138,8 @@ class MainActivity:ComponentActivity(){
                 Text("Place order · "+rm(m.total))
             }
         } else {
-            Text("Your bag is empty.")
-            Button({m.go(0)}){Text("Find food")}
+            Notice(R.drawable.empty_bag,"Your bag is empty","Add a dish to get started.")
+            Button({m.go(0)},Modifier.fillMaxWidth().heightIn(min=54.dp)){Text("Find food")}
         }
     }
 }
@@ -147,7 +148,8 @@ class MainActivity:ComponentActivity(){
         Text(m.shops.find { it.id==o.shop }?.name?:o.shop,fontWeight=FontWeight.Bold)
         Text("#"+o.id.take(8)+" · "+o.created.take(10),fontSize=13.sp)
         Text(o.status,color=palette.ink,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-        if(o.status!="Cancelled"){
+        if(o.status=="Cancelled") Image(painterResource(R.drawable.order_cancelled),null,Modifier.fillMaxWidth().height(130.dp))
+        else {
             val stages=listOf("Received","Preparing","Ready","On the way","Completed").filterNot { o.pickup && it=="On the way" }
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 stages.indices.forEach { k->
@@ -241,6 +243,7 @@ class MainActivity:ComponentActivity(){
                                 }
                                 Photo(selected.id,Modifier.fillMaxWidth().height(206.dp).clip(Round))
                                 Details(selected)
+                                if(selected.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
                                 Heading("Menu")
                             }
                             items(selected.items){DishRow(m,selected,it)}
@@ -248,7 +251,10 @@ class MainActivity:ComponentActivity(){
                         m.page==2 -> item { Checkout(m){reorder=null;confirm=true} }
                         m.page==3 -> {
                             item { Heading("Orders") }
-                            if(m.local.orders.isEmpty()) item { Text("Your orders will appear here.") }
+                            if(m.local.orders.isEmpty()) item {
+                                if(m.offline) Notice(R.drawable.no_connection,"No connection","Reconnect to see your orders.")
+                                else Notice(R.drawable.orders_empty,"No orders yet","Your orders will appear here.")
+                            }
                             items(m.local.orders,key={it.id}) { o->
                                 OrderCard(m,o){if(m.count>0){reorder=o;confirm=true}else m.replace(o)}
                             }
@@ -329,7 +335,13 @@ class MainActivity:ComponentActivity(){
                                     (!free || s.fee==0) && (category=="All" || category==s.category) &&
                                     (listOf(s.name,s.area,s.category)+s.items.map { it.name }).any { it.contains(query,true) }
                             }.sortedBy { if(fast && m.page==0) it.mins else 0 }
-                            if(results.isEmpty()) item { Text(if(m.page==1) "Tap a heart to save a place." else "No matches. Try another search or filter.") }
+                            if(m.shops.isEmpty()) item {
+                                Notice(R.drawable.something_wrong,"Something went wrong","We couldn’t load any restaurants.")
+                                Button({scope.launch { m.refresh() }},Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp)){Text("Try again")}
+                            } else if(results.isEmpty()) item {
+                                if(m.page==1) Notice(R.drawable.saved_empty,"No saved places yet","Tap a heart to save a place.")
+                                else Notice(R.drawable.empty_bag,"No matches","Try another search or filter.")
+                            }
                             items(results,key={it.id}) { s->
                                 Box(Modifier.clip(Round).background(palette.cream).clickable { m.selected=s.id }){
                                     Column {

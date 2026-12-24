@@ -48,6 +48,19 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 | no-connection | Offline |
 | rider-waiting | Rider: offline and onboarding |
 | shop-open | Shop: open with no orders yet |
+| saved-empty | Customer: no saved places |
+| orders-empty | Customer: no orders yet |
+| order-cancelled | Customer: cancelled or declined |
+| something-wrong | All apps: unexpected error |
+| shop-closed | Shop: paused. Customer: shop is closed |
+| rider-pickup | Shop and Rider: order handover |
+| menu-empty | Shop: no menu items yet |
+| sales-empty | Shop: no sales yet today |
+| rider-documents | Rider: document upload |
+| rider-review | Rider: application under review |
+| rider-earnings | Rider: trip complete, earnings |
+| customer-unreachable | Rider: customer does not answer |
+| rider-breakdown | Rider: breakdown or trip problem |
 | icon-customer, icon-shop, icon-rider | Masters for the app icons |
 
 ## The work

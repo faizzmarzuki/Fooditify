@@ -57,6 +57,14 @@ val Round=RoundedCornerShape(20.dp)
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.settle()).background(palette.cream,Round).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
 }
+/** Fills an empty or failed screen. */
+@Composable fun Notice(@DrawableRes art:Int,title:String,detail:String){
+    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Image(painterResource(art),null,Modifier.widthIn(max=300.dp).fillMaxWidth().aspectRatio(4/3f))
+        Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+        Text(detail,color=palette.muted,textAlign=TextAlign.Center)
+    }
+}
 /** First screen of an app whose own screens are not built yet. */
 @Composable fun Welcome(@DrawableRes art:Int,title:String,detail:String){
     val scale=remember { Animatable(.85f) }

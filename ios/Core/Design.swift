@@ -99,6 +99,18 @@ extension View {
     }
 }
 
+/// Fills an empty or failed screen.
+struct Notice: View {
+    let art, title, detail: String
+    var body: some View {
+        VStack(spacing:8) {
+            Art(name:art).frame(maxWidth:300)
+            Text(title).font(.title3.bold())
+            Text(detail).foregroundStyle(Color.muted)
+        }.multilineTextAlignment(.center).frame(maxWidth:.infinity)
+    }
+}
+
 /// First screen of an app whose own screens are not built yet.
 struct Welcome: View {
     let art, title, detail: String

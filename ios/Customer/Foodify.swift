@@ -196,7 +196,13 @@ struct Content: View {
             }
             HStack { chip("Free delivery",free) { free.toggle() }; chip("Fastest",fast) { fast.toggle() } }
         } else { Button("‹ Explore") { go(0) }; title("Saved places") }
-        if results.isEmpty { Text(m.page == 1 ? "Tap a heart to save a place." : "No matches. Try another search or filter.") }
+        if m.shops.isEmpty {
+            Notice(art:"something-wrong",title:"Something went wrong",detail:"We couldn’t load any restaurants.")
+            Button { Task { await m.refresh() } } label: { Text("Try again").action() }
+        } else if results.isEmpty {
+            if m.page == 1 { Notice(art:"saved-empty",title:"No saved places yet",detail:"Tap a heart to save a place.") }
+            else { Notice(art:"empty-bag",title:"No matches",detail:"Try another search or filter.") }
+        }
         ForEach(results) { s in
             Button { m.selected=s.id } label: {
                 VStack(alignment:.leading,spacing:0) {
@@ -229,6 +235,7 @@ struct Content: View {
                 }.padding(12)
             }
         details(s)
+        if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
         ForEach(s.items) { dish($0,s) }
     }
@@ -267,6 +274,7 @@ struct Content: View {
         Button("‹ Explore") { go(0) }
         title("Your bag")
         if let pending = m.local.pending {
+            if m.offline { Notice(art:"no-connection",title:"No connection",detail:"Your order isn’t confirmed yet. Reconnect and retry.") }
             Text("Waiting for confirmation · " + rm(pending.total))
             Button("Retry same order") { Task { await m.send() } }.disabled(m.busy)
         } else if let s = m.shop, count > 0 {
@@ -291,11 +299,17 @@ struct Content: View {
             }.panel()
             Button { Task { await m.send() } } label: { Text("Place order · "+rm(m.total)).action() }
                 .disabled(m.busy || s.closed == true || m.lines.contains { $0.sold == true })
-        } else { Text("Your bag is empty."); Button("Find food") { go(0) } }
+        } else {
+            Notice(art:"empty-bag",title:"Your bag is empty",detail:"Add a dish to get started.")
+            Button { go(0) } label: { Text("Find food").action() }
+        }
     }
     @ViewBuilder var history: some View {
         title("Orders")
-        if m.local.orders.isEmpty { Text("Your orders will appear here.") }
+        if m.local.orders.isEmpty {
+            if m.offline { Notice(art:"no-connection",title:"No connection",detail:"Reconnect to see your orders.") }
+            else { Notice(art:"orders-empty",title:"No orders yet",detail:"Your orders will appear here.") }
+        }
         ForEach(m.local.orders) { o in
             VStack(alignment:.leading,spacing:12) {
                 HStack(spacing:12) {
@@ -306,7 +320,8 @@ struct Content: View {
                     }
                 }
                 Text(o.status).font(.title3.bold()).foregroundStyle(Color.ink)
-                if o.status != "Cancelled" {
+                if o.status == "Cancelled" { Art(name:"order-cancelled").frame(maxWidth:.infinity,maxHeight:130) }
+                else {
                     let stages = o.pickup ? ["Received","Preparing","Ready","Completed"] : ["Received","Preparing","Ready","On the way","Completed"]
                     HStack(spacing:4) {
                         ForEach(stages.indices,id:\.self) { k in
