@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.delay
 
 /** Brand colors. Values and contrast rules are in MILESTONE.md. */
 class Palette(val ink:Color,val muted:Color,val surface:Color,val cream:Color,val line:Color,val sambal:Color,val pandan:Color)
@@ -56,6 +58,19 @@ val Round=RoundedCornerShape(20.dp)
 @Composable fun Panel(content:@Composable ColumnScope.()->Unit){
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.settle()).background(palette.cream,Round).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
+}
+/** A tap that shrinks its card slightly under the finger. */
+@Composable fun Modifier.press(tap:()->Unit):Modifier {
+    val touch=remember { MutableInteractionSource() }
+    val down by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(if(down) .96f else 1f,Motion.snap(),label="press")
+    return graphicsLayer { scaleX=scale;scaleY=scale }.clickable(touch,null,onClick=tap)
+}
+/** Brings a row in after the ones above it, unless it has already been seen. */
+@Composable fun Modifier.settle(order:Int,seen:Boolean):Modifier {
+    val at=remember { Animatable(if(seen) 1f else 0f) }
+    LaunchedEffect(Unit){ delay(order.coerceAtMost(5)*60L);at.animateTo(1f,Motion.settle()) }
+    return graphicsLayer { alpha=at.value.coerceIn(0f,1f);translationY=(1-at.value)*28.dp.toPx() }
 }
 /** Fills an empty or failed screen. */
 @Composable fun Notice(@DrawableRes art:Int,title:String,detail:String){

@@ -1,11 +1,15 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,ExperimentalSharedTransitionApi::class)
 package my.foodify.app
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 
 import android.os.Bundle
 import androidx.activity.*
 import androidx.activity.compose.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -16,14 +20,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import my.foodify.core.*
 import my.foodify.core.R
@@ -46,7 +55,7 @@ class MainActivity:ComponentActivity(){
         }
     }
 }
-@Composable private fun Photo(id:String,modifier:Modifier){
+@Composable internal fun Photo(id:String,modifier:Modifier){
     Image(painterResource(photos.getValue(id)),null,modifier,contentScale=ContentScale.Crop)
 }
 @Composable private fun Field(label:String,value:String,change:(String)->Unit){
@@ -91,10 +100,65 @@ class MainActivity:ComponentActivity(){
             Text(rm(i.price),Modifier.weight(1f),fontWeight=FontWeight.Bold)
             if(n>0){
                 OutlinedIconButton({m.change(s,i,-1)}){Text("−",fontSize=22.sp)}
-                Text("$n",Modifier.padding(horizontal=10.dp))
+                Rolling("$n",Modifier.padding(horizontal=10.dp))
             }
             if(s.closed || i.sold) Text("Unavailable",color=palette.sambal)
             else FilledIconButton({m.change(s,i,1)},enabled=n<20){Icon(Icons.Default.Add,"Add one")}
+        }
+    }
+}
+/** Text that rolls to its new value. */
+@Composable private fun Rolling(text:String,modifier:Modifier=Modifier,weight:FontWeight?=null){
+    AnimatedContent(text,modifier,label="roll",
+        transitionSpec={(slideInVertically(Motion.snap()){it}+fadeIn()) togetherWith (slideOutVertically(Motion.snap()){-it}+fadeOut())}){
+        Text(it,fontWeight=weight)
+    }
+}
+/** A category, shown by one of its dishes. */
+@Composable private fun Kind(name:String,photo:String,on:Boolean,tap:()->Unit){
+    val ring by animateFloatAsState(if(on) 1f else 0f,Motion.snap(),label="ring")
+    Column(Modifier.press(tap).semantics(mergeDescendants=true){this.selected=on;role=Role.Tab},
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Photo(photo,Modifier.border(4.dp,Mango.copy(alpha=ring.coerceIn(0f,1f)),CircleShape).padding(6.dp).size(62.dp).clip(CircleShape))
+        Text(name,fontSize=13.sp,fontWeight=if(on) FontWeight.ExtraBold else FontWeight.Medium)
+    }
+}
+/** What is on screen. Changing any of it moves to the new screen. */
+private data class Place(val page:Int,val shop:String?,val order:String?)
+
+/** A shop's page. The tapped photo grows into the header, which shrinks to a title bar on scroll. */
+@Composable private fun ShopPage(m:Store,s:Shop,photo:Modifier){
+    val list=rememberLazyListState()
+    val tall=260.dp
+    val start=with(LocalDensity.current){ (tall-130.dp).toPx() }
+    val span=with(LocalDensity.current){ 60.dp.toPx() }
+    // 0 with the photo open, 1 once the title bar has replaced it.
+    val folded by remember { derivedStateOf {
+        if(list.firstVisibleItemIndex>0) 1f else ((list.firstVisibleItemScrollOffset-start)/span).coerceIn(0f,1f)
+    } }
+    Box(Modifier.widthIn(max=650.dp).fillMaxSize()){
+        LazyColumn(state=list,contentPadding=PaddingValues(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            item {
+                Photo(s.id,Modifier.graphicsLayer { if(list.firstVisibleItemIndex==0) translationY=list.firstVisibleItemScrollOffset/2f }
+                    .then(photo).fillMaxWidth().height(tall))
+                Column(Modifier.offset(y=(-26).dp).fillMaxWidth()
+                    .background(palette.surface,RoundedCornerShape(topStart=26.dp,topEnd=26.dp)).padding(horizontal=18.dp)){
+                    Details(s)
+                    if(s.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
+                    Heading("Menu")
+                }
+            }
+            items(s.items,key={it.id}){ Box(Modifier.padding(horizontal=18.dp)){DishRow(m,s,it)} }
+        }
+        val ground=palette.surface
+        Row(Modifier.fillMaxWidth().drawBehind { drawRect(ground,alpha=folded) }.padding(horizontal=14.dp,vertical=6.dp),
+            verticalAlignment=Alignment.CenterVertically){
+            FilledIconButton({m.selected=null},colors=IconButtonDefaults.filledIconButtonColors(containerColor=ground,contentColor=palette.ink)){
+                Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back")
+            }
+            Text(s.name,Modifier.weight(1f).graphicsLayer { alpha=folded }.clearAndSetSemantics {},
+                fontWeight=FontWeight.Bold,textAlign=TextAlign.Center,maxLines=1)
+            Heart(m,s)
         }
     }
 }
@@ -148,23 +212,10 @@ class MainActivity:ComponentActivity(){
         Text("#"+o.id.take(8)+" · "+o.created.take(10),fontSize=13.sp)
         Text(o.status,color=palette.ink,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         if(o.status=="Cancelled") Image(painterResource(R.drawable.order_cancelled),null,Modifier.fillMaxWidth().height(130.dp))
-        else {
-            val stages=listOf("Received","Preparing","Ready","On the way","Completed").filterNot { o.pickup && it=="On the way" }
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                stages.indices.forEach { k->
-                    Box(Modifier.weight(1f).height(7.dp).background(if(k<=stages.indexOf(o.status)) palette.pandan else palette.line,CircleShape))
-                }
-            }
-        }
         Text(o.summary)
         Text((if(o.pickup) "Pickup" else "Delivery")+" · "+rm(o.total))
-        if(o.status=="Received") TextButton({m.send(o)},enabled=!m.busy){Text("Cancel order",color=palette.sambal)}
-        if(o.status=="Completed") Row {
-            (1..5).forEach { n->
-                IconButton({m.send(o,n)},enabled=!m.busy){Text(if(n<=o.rating) "★" else "☆",color=palette.sambal,fontSize=26.sp)}
-            }
-        }
-        OutlinedButton(reorder,enabled=!m.busy){Text("Order again")}
+        if(o.active) Button({m.tracking=o.id},Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Track order")}
+        Actions(m,o,reorder)
     }
 }
 
@@ -182,7 +233,25 @@ class MainActivity:ComponentActivity(){
     val owner=LocalLifecycleOwner.current
     val scope=rememberCoroutineScope()
     LaunchedEffect(owner){ owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){ m.watch() } }
-    BackHandler(selected!=null || m.page!=0){ if(selected!=null) m.selected=null else m.go(0) }
+    BackHandler(selected!=null || m.page!=0){
+        if(selected!=null) m.selected=null else if(m.tracking!=null) m.tracking=null else m.go(0)
+    }
+    val home=rememberLazyListState()
+    // Rows arrive once per launch, not on every visit.
+    var settled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit){ delay(1000);settled=true }
+    val bounce=remember { Animatable(1f) }
+    val touch=LocalHapticFeedback.current
+    var had by remember { mutableIntStateOf(m.count) }
+    LaunchedEffect(m.count){
+        val more=m.count>had
+        had=m.count
+        if(more){
+            touch.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            bounce.animateTo(1.05f,Motion.snap())
+        }
+        bounce.animateTo(1f,Motion.pop())
+    }
     m.error?.let { msg->
         AlertDialog({m.error=null},title={Text("Foodify")},text={Text(msg)},
             confirmButton={TextButton({m.error=null}){Text("OK")}})
@@ -192,14 +261,19 @@ class MainActivity:ComponentActivity(){
         dismissButton={TextButton({confirm=false}){Text("Keep bag")}})
     Scaffold(Modifier.imePadding(),bottomBar={
         Column {
-            if(m.count>0 && (m.page!=2 || selected!=null)){
+            AnimatedVisibility(m.count>0 && (m.page!=2 || selected!=null) && (selected!=null || m.tracking==null),
+                enter=slideInVertically(Motion.settle()){it}+fadeIn()+expandVertically(Motion.settle()),
+                exit=slideOutVertically(Motion.settle()){it}+fadeOut()+shrinkVertically(Motion.settle())){
                 ExtendedFloatingActionButton(
                     onClick={m.go(2)},containerColor=Mango,contentColor=OnMango,
                     modifier=Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=8.dp)
+                        .graphicsLayer { scaleX=bounce.value;scaleY=bounce.value }
                 ){
                     Icon(Icons.Default.ShoppingCart,null)
-                    Text("  View bag  ·  ${m.count}",Modifier.weight(1f))
-                    Text(rm(m.total),fontWeight=FontWeight.Bold)
+                    Text("  View bag  ·  ")
+                    Rolling("${m.count}")
+                    Spacer(Modifier.weight(1f))
+                    Rolling(rm(m.total),weight=FontWeight.Bold)
                 }
             }
             ShortNavigationBar(containerColor=palette.surface){
@@ -222,25 +296,27 @@ class MainActivity:ComponentActivity(){
     }) { insets->
         Column(Modifier.fillMaxSize().padding(insets),horizontalAlignment=Alignment.CenterHorizontally){
             if(m.offline) TextButton({scope.launch { m.refresh() }}){Text("Offline · Showing saved data · Retry",color=palette.sambal)}
-            key(m.page,m.selected){
-                LazyColumn(Modifier.widthIn(max=650.dp).fillMaxSize(),contentPadding=PaddingValues(18.dp),
-                    verticalArrangement=Arrangement.spacedBy(14.dp)){
+            val here=Place(m.page,selected?.id,m.local.orders.find { it.id==m.tracking }?.id)
+            SharedTransitionLayout { AnimatedContent(here,label="screen",transitionSpec={
+                if(targetState.order!=initialState.order && targetState.page==initialState.page){
+                    val side=if(targetState.order!=null) 1 else -1
+                    (slideInHorizontally(Motion.settle()){side*it}+fadeIn()) togetherWith (slideOutHorizontally(Motion.settle()){-side*it/3}+fadeOut())
+                } else fadeIn(Motion.settle()) togetherWith fadeOut(Motion.settle())
+            }){ place->
+                val screen=this
+                // Only between a shop's card and its page, so the photo flies from one to the other.
+                @Composable fun flying(id:String)=Modifier.sharedElement(rememberSharedContentState(id),screen,
+                    boundsTransform={_,_->Motion.settle()},clipInOverlayDuringTransition=OverlayClip(Round))
+                val shop=m.shops.find { it.id==place.shop }
+                val order=m.local.orders.find { it.id==place.order }
+                Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
+                if(shop!=null) ShopPage(m,shop,flying(shop.id))
+                else if(order!=null) Tracking(m,order){if(m.count>0){reorder=order;confirm=true}else m.replace(order)}
+                else LazyColumn(Modifier.widthIn(max=650.dp).fillMaxSize(),if(place.page==0) home else rememberLazyListState(),
+                    contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                     when {
-                        selected!=null -> {
-                            item {
-                                Row(verticalAlignment=Alignment.CenterVertically){
-                                    TextButton({m.selected=null}){Text("← Back")}
-                                    Spacer(Modifier.weight(1f));Heart(m,selected)
-                                }
-                                Photo(selected.id,Modifier.fillMaxWidth().height(206.dp).clip(Round))
-                                Details(selected)
-                                if(selected.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
-                                Heading("Menu")
-                            }
-                            items(selected.items){DishRow(m,selected,it)}
-                        }
-                        m.page==2 -> item { Checkout(m){reorder=null;confirm=true} }
-                        m.page==3 -> {
+                        place.page==2 -> item { Checkout(m){reorder=null;confirm=true} }
+                        place.page==3 -> {
                             item { Heading("Orders") }
                             if(m.local.orders.isEmpty()) item {
                                 if(m.offline) Notice(R.drawable.no_connection,"No connection","Reconnect to see your orders.")
@@ -250,7 +326,7 @@ class MainActivity:ComponentActivity(){
                                 OrderCard(m,o){if(m.count>0){reorder=o;confirm=true}else m.replace(o)}
                             }
                         }
-                        m.page==4 -> item {
+                        place.page==4 -> item {
                             Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
                                 Heading("Your profile")
                                 Text("Contact & delivery",fontWeight=FontWeight.Bold)
@@ -268,7 +344,7 @@ class MainActivity:ComponentActivity(){
                             }
                         }
                         else -> {
-                            if(m.page==0){
+                            if(place.page==0){
                                 item {
                                     Row(verticalAlignment=Alignment.CenterVertically){
                                         Column(Modifier.weight(1f).clickable { m.go(4) }){
@@ -302,10 +378,9 @@ class MainActivity:ComponentActivity(){
                                     }
                                 }
                                 item {
-                                    LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        items(listOf("All")+m.shops.map { it.category }){ c->
-                                            FilterChip(category==c,{category=c},{Text(c)},shape=CircleShape)
-                                        }
+                                    LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                        item { Kind("All","rice",category=="All"){category="All"} }
+                                        items(m.shops){ k-> Kind(k.category,k.id,category==k.category){category=k.category} }
                                     }
                                     Row(verticalAlignment=Alignment.CenterVertically){
                                         Heading("Around you")
@@ -322,21 +397,21 @@ class MainActivity:ComponentActivity(){
                                 }
                             } else item { TextButton({m.go(0)}){Text("‹ Explore")}; Heading("Saved places") }
                             val results=m.shops.filter { s->
-                                if(m.page==1) s.id in m.local.saved else
+                                if(place.page==1) s.id in m.local.saved else
                                     (!free || s.fee==0) && (category=="All" || category==s.category) &&
                                     (listOf(s.name,s.area,s.category)+s.items.map { it.name }).any { it.contains(query,true) }
-                            }.sortedBy { if(fast && m.page==0) it.mins else 0 }
+                            }.sortedBy { if(fast && place.page==0) it.mins else 0 }
                             if(m.shops.isEmpty()) item {
                                 Notice(R.drawable.something_wrong,"Something went wrong","We couldn’t load any restaurants.")
                                 Button({scope.launch { m.refresh() }},Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp)){Text("Try again")}
                             } else if(results.isEmpty()) item {
-                                if(m.page==1) Notice(R.drawable.saved_empty,"No saved places yet","Tap a heart to save a place.")
+                                if(place.page==1) Notice(R.drawable.saved_empty,"No saved places yet","Tap a heart to save a place.")
                                 else Notice(R.drawable.empty_bag,"No matches","Try another search or filter.")
                             }
-                            items(results,key={it.id}) { s->
-                                Box(Modifier.clip(Round).background(palette.cream).clickable { m.selected=s.id }){
+                            itemsIndexed(results,key={_,s->s.id}) { n,s->
+                                Box(Modifier.animateItem().settle(n,settled).press { m.selected=s.id }.clip(Round).background(palette.cream)){
                                     Column {
-                                        Photo(s.id,Modifier.fillMaxWidth().height(180.dp))
+                                        Photo(s.id,flying(s.id).fillMaxWidth().height(180.dp))
                                         Details(s)
                                     }
                                     Box(Modifier.align(Alignment.TopEnd).padding(8.dp)){Heart(m,s)}
@@ -345,7 +420,8 @@ class MainActivity:ComponentActivity(){
                         }
                     }
                 }
-            }
+                }
+            } }
         }
     }
 }

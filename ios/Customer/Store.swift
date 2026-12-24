@@ -29,6 +29,8 @@ struct Local: Codable {
     @Published var error: String?
     @Published var page = 0
     @Published var selected: String?
+    /// The order open on the tracking screen.
+    @Published var tracking: String?
     private var revision = 0
     private var seen = ""
     private var api: API { API(token:local.token) }
@@ -59,6 +61,7 @@ struct Local: Codable {
     }
     func replace(_ order: Order? = nil) {
         guard local.pending == nil else { page = 2; return }
+        tracking = nil
         var b = bag
         b.qty = order?.qty ?? [:]
         b.shop = order?.shop ?? ""
@@ -94,8 +97,10 @@ struct Local: Codable {
         } catch { if revision == start && !Task.isCancelled { offline = true } }
     }
     func finish() {
+        let placed = local.pending?.id
         local.pending = nil
         replace()
+        tracking = placed
         selected = nil
         page = 3
     }

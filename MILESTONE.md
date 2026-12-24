@@ -8,11 +8,11 @@ See it moving: open `design/index.html` through any local web server, for exampl
 
 | Area | Exists | Missing |
 |---|---|---|
-| Customer app | SwiftUI and Compose apps: browse, bag, checkout, order status, rating | Live map, dish options, online payment, accounts, push, transitions |
+| Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, dish options, online payment, accounts, push, the remaining motion rows |
 | Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
 | Rider app | Native apps with a welcome screen only, plus server support for trips | Every rider screen, dispatch, earnings |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
-| Motion | Shared springs in both cores, used only on the welcome screens and Android panels | Everything in the motion table below |
+| Motion | Shared springs in both cores, used on the customer home, shop and tracking screens | Everything in the motion table below |
 
 Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
 
@@ -61,6 +61,7 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 | rider-earnings | Rider: trip complete, earnings |
 | customer-unreachable | Rider: customer does not answer |
 | rider-breakdown | Rider: breakdown or trip problem |
+| ride-scooter, ride-wheel, ride-street | Moving parts of the riding scene in live tracking |
 | icon-customer, icon-shop, icon-rider | Masters for the app icons |
 
 ## The work
@@ -83,11 +84,13 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 ### 2. Customer app
 
 - [ ] Welcome, location permission, sign in, address search with a map pin.
-- [ ] Home: address bar, search, category photos, offers, shop rows, skeleton loading.
-- [ ] Shop page: collapsing photo header, sticky menu sections, search in menu, closed state.
+- [x] Home: address bar, search, category photos, offers, shop rows. No skeleton: the saved menu shows at once.
+- [x] Shop page: photo grows into a collapsing header, pinned title bar, closed state.
+- [ ] Shop page: sticky menu sections and search in menu, once menus have sections and more than two dishes.
 - [ ] Dish sheet: options, quantity, note.
 - [ ] Bag and checkout: edit, delivery or pickup, promo, fees in plain sight, payment method.
-- [ ] Live tracking: cooking, rider on map, arrival, call or message rider, cancel while allowed.
+- [x] Live tracking: a scene for each status, cancel while allowed, rider on Apple's map on iOS.
+- [ ] Live tracking: map inside the Android app (needs a Google Maps key), arrival notice, call or message rider, travelled route.
 - [ ] Delivered: rate shop and rider, reorder, receipt, get help.
 - [ ] iOS Live Activity and Android ongoing notification for the current order.
 - [ ] Empty, offline, error and sold-out states.
@@ -155,7 +158,7 @@ Motion shows cause and effect. It never delays a tap.
 | App | Screen | What moves |
 |---|---|---|
 | Customer | Welcome | Wheels turn, road passes, rider bobs. Pauses off screen |
-| Customer | Home | Skeleton fades to content, rows settle in order, cards press under the finger |
+| Customer | Home | Rows settle in order, cards press under the finger |
 | Customer | Shop | The tapped photo grows into the header. Header collapses with scroll |
 | Customer | Dish sheet | Sheet follows the finger and springs to rest. Price counts as options change |
 | Customer | Add to bag | Dish arcs into the bag bar, which bounces. Light haptic |

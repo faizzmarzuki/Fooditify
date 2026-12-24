@@ -26,6 +26,8 @@ class Store(app:Application):AndroidViewModel(app) {
         ?: app.assets.open("menu.json").bufferedReader().use { it.readText() }))
     var page by mutableIntStateOf(0)
     var selected by mutableStateOf<String?>(null)
+    /** The order open on the tracking screen. */
+    var tracking by mutableStateOf<String?>(null)
     var offline by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -50,6 +52,7 @@ class Store(app:Application):AndroidViewModel(app) {
     }
     fun go(n:Int){
         selected=null
+        tracking=null
         page=n
     }
     fun change(s:Shop,i:Dish,d:Int){
@@ -95,9 +98,11 @@ class Store(app:Application):AndroidViewModel(app) {
         }
     }
     private fun finish(){
+        val placed=local.pending?.id
         save(local.copy(pending=null))
         replace()
         go(3)
+        tracking=placed
     }
     fun send(o:Order?=null,rating:Int?=null){
         if(busy) return

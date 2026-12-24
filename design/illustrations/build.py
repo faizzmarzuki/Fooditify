@@ -84,7 +84,7 @@ def crate():
     return b + r(-186, -214, 92, 15, MANGO, 7) + face(-150, -168) + r(-176, -121, 74, 7, INK)
 
 
-def rider_on_scooter(shade='#D99A1E', resting=False):
+def rider_on_scooter(shade='#D99A1E', resting=False, wheels=True):
     back, body, front = scooter()
     man = p('M-44 -124L20 -114L20 -64', 'none', DENIM, 31) + p('M6 -60Q6 -76 24 -72L46 -58Q50 -48 42 -48L6 -48Z', WHITE)
     man += p('M-76 -112C-82 -162 -64 -212 -30 -213C-6 -213 2 -192 1 -162L-4 -112Z', MANGO)
@@ -97,6 +97,8 @@ def rider_on_scooter(shade='#D99A1E', resting=False):
     man += p('M-28 -186L8 -152L60 -165', 'none', AMBER, 22) + c(64, -167, 10, TAN)
     if resting:
         man += g(lid, 30, 106)
+    if not wheels:
+        return body + crate() + man
     shadow = e(0, 0, 160, 9, shade)
     return shadow + back + front + g(body + crate() + man, cls='bob')
 
@@ -449,6 +451,12 @@ def export(name, w, h, svg):
     else:
         (folder / f'{name}.svg').write_text(svg)
 
+
+# Moving parts of the riding scene. The apps turn the wheel and slide the street, whose ends join up.
+SCENES['ride-scooter'] = (340, 300, 'A rider on a scooter without wheels', g(rider_on_scooter(wheels=False), 196, 292))
+SCENES['ride-wheel'] = (66, 66, 'A scooter wheel', g(scooter()[0], 121, 66))
+SCENES['ride-street'] = (800, 260, 'A street in Kuala Lumpur', skyline(250, 260, .8, '#FFE1A0', '#FFD680') + palm(70, 260, .8)
+                         + shopfront(570, 260, .5) + palm(740, 260, .6))
 
 if __name__ == '__main__':
     for name, (w, h, title, body) in SCENES.items():

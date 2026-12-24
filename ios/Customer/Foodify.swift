@@ -16,7 +16,7 @@ private let icons = ["house.fill","list.bullet.rectangle","person.fill"]
     }
 }
 
-private extension View {
+extension View {
     @ViewBuilder func floating(_ interactive: Bool = false) -> some View {
         if #available(iOS 26.0, macOS 26.0, *) {
             background(Color.surface.opacity(0.87), in: Capsule()).glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
@@ -36,7 +36,11 @@ struct Content: View {
     @State private var fast = false
     @State private var clear = false
     @State private var reorder: Order?
+    @State private var settled = false
+    @Namespace private var photos
     @Environment(\.scenePhase) var phase
+    @Environment(\.accessibilityReduceMotion) var calm
+    var glide: Animation { calm ? .easeOut(duration:0.2) : Motion.settle }
     var count: Int { m.bag.qty.values.reduce(0,+) }
     var body: some View {
         VStack(spacing:0) {
@@ -44,11 +48,11 @@ struct Content: View {
                 Button("Offline · Showing saved data · Retry") { Task { await m.refresh() } }
                     .padding(10).foregroundStyle(Color.sambal)
             }
-            ScrollView {
-                LazyVStack(alignment:.leading, spacing:16) {
-                    if let shop = m.shops.first(where: { $0.id == m.selected }) {
-                        menu(shop)
-                    } else {
+            let shop = m.shops.first { $0.id == m.selected }
+            let order = shop == nil ? m.local.orders.first { $0.id == m.tracking } : nil
+            ZStack {
+                ScrollView {
+                    LazyVStack(alignment:.leading, spacing:16) {
                         switch m.page {
                         case 0,1: explore
                         case 2: checkout
@@ -70,19 +74,31 @@ struct Content: View {
                             }.frame(maxWidth:.infinity).padding(22)
                                 .background(Color.cream,in:RoundedRectangle(cornerRadius:26))
                         }
-                    }
-                }.padding(18).frame(maxWidth:650)
-            }.id(m.selected ?? String(m.page)).refreshable { await m.refresh() }
+                    }.padding(18).frame(maxWidth:650).frame(maxWidth:.infinity)
+                }.id(m.page).refreshable { await m.refresh() }
+                .accessibilityHidden(shop != nil || order != nil)
+                if let shop {
+                    ShopPage(shop:shop,photos:photos) { withAnimation(glide) { m.selected=nil } } heart: { heart(shop) } rows: { menu(shop) }
+                        .transition(.asymmetric(insertion:calm ? .opacity : .identity,removal:.opacity)).zIndex(1)
+                }
+                if let order { tracking(order).transition(calm ? .opacity : .move(edge:.trailing)).zIndex(2) }
+            }
             .safeAreaInset(edge:.bottom,spacing:0) {
                 VStack(spacing:8) {
-                    if count > 0 && (m.page != 2 || m.selected != nil) {
+                    if count > 0 && (m.page != 2 || m.selected != nil) && order == nil {
                         Button { go(2) } label: {
                             HStack {
                                 Label("View bag  ·  \(count)",systemImage:"bag.fill")
                                 Spacer()
-                                Text(rm(m.total))
-                            }.action()
+                                Text(rm(m.total)).monospacedDigit()
+                            }.contentTransition(.numericText()).action()
                         }
+                        .buttonStyle(Press())
+                        .keyframeAnimator(initialValue:1.0,trigger:count) { [calm] bar,size in bar.scaleEffect(calm ? 1 : size) } keyframes: { _ in
+                            CubicKeyframe(1.05,duration:0.1)
+                            SpringKeyframe(1,duration:0.4,spring:.init(response:0.3,dampingRatio:0.5))
+                        }
+                        .transition(calm ? .opacity : .move(edge:.bottom).combined(with:.opacity))
                     }
                     HStack(spacing:3) {
                         ForEach(tabs.indices,id:\.self) { n in
@@ -102,6 +118,7 @@ struct Content: View {
             }
         }
         .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
+        .sensoryFeedback(trigger:count) { old,new in new > old ? .impact(weight:.light) : nil }
         .task(id:phase) {
             guard phase == .active else { return }
             await m.watch()
@@ -114,7 +131,7 @@ struct Content: View {
         }
     }
     func go(_ n:Int) {
-        m.selected=nil; m.page=n
+        withAnimation(glide) { m.selected=nil; m.tracking=nil; m.page=n }
         if n == 3 { Task { await m.refresh() } }
     }
     func title(_ s:String) -> some View { Text(s).font(.largeTitle.bold()).foregroundStyle(Color.ink) }
@@ -124,12 +141,23 @@ struct Content: View {
                 .foregroundStyle(on ? Color.onMango : Color.ink).background(on ? Color.mango : Color.cream,in:Capsule())
         }
     }
+    /// A category, shown by one of its dishes.
+    func kind(_ name:String,_ photo:String) -> some View {
+        let on = category == name
+        return Button { withAnimation(glide) { category=name } } label: {
+            VStack(spacing:6) {
+                Photo(id:photo).frame(width:62,height:62).clipShape(Circle()).padding(4)
+                    .overlay { Circle().stroke(on ? Color.mango : .clear,lineWidth:4) }
+                Text(name).font(.caption.weight(on ? .heavy : .medium))
+            }
+        }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
+    }
     func heart(_ s:Shop) -> some View {
         let saved = m.local.saved.contains(s.id)
         return Button {
             if saved { m.local.saved.remove(s.id) } else { m.local.saved.insert(s.id) }
         } label: {
-            Image(systemName:saved ? "heart.fill" : "heart").foregroundStyle(Color.sambal)
+            Image(systemName:saved ? "heart.fill" : "heart").foregroundStyle(Color.sambal).contentTransition(.symbolEffect(.replace))
                 .frame(width:44,height:44).background(Color.surface,in:Circle())
         }.accessibilityLabel(saved ? "Unsave restaurant" : "Save restaurant")
     }
@@ -176,11 +204,10 @@ struct Content: View {
                 }
             }
             ScrollView(.horizontal,showsIndicators:false) {
-                HStack {
-                    ForEach(["All"] + m.shops.map(\.category),id:\.self) { c in
-                        chip(c,category==c) { category=c }
-                    }
-                }
+                HStack(spacing:14) {
+                    kind("All","rice")
+                    ForEach(m.shops) { kind($0.category,$0.id) }
+                }.padding(.vertical,4)
             }
             HStack {
                 Text("Around you").font(.title2.bold())
@@ -190,7 +217,7 @@ struct Content: View {
                         .padding(.horizontal,15).frame(minHeight:44).floating(true)
                 }
             }
-            HStack { chip("Free delivery",free) { free.toggle() }; chip("Fastest",fast) { fast.toggle() } }
+            HStack { chip("Free delivery",free) { withAnimation(glide) { free.toggle() } }; chip("Fastest",fast) { withAnimation(glide) { fast.toggle() } } }
         } else { Button("‹ Explore") { go(0) }; title("Saved places") }
         if m.shops.isEmpty {
             Notice(art:"something-wrong",title:"Something went wrong",detail:"We couldn’t load any restaurants.")
@@ -199,14 +226,20 @@ struct Content: View {
             if m.page == 1 { Notice(art:"saved-empty",title:"No saved places yet",detail:"Tap a heart to save a place.") }
             else { Notice(art:"empty-bag",title:"No matches",detail:"Try another search or filter.") }
         }
-        ForEach(results) { s in
-            Button { m.selected=s.id } label: {
+        ForEach(Array(results.enumerated()),id:\.element.id) { n,s in
+            Button { withAnimation(glide) { m.selected=s.id } } label: {
                 VStack(alignment:.leading,spacing:0) {
-                    Photo(id:s.id).frame(height:180)
+                    Group {
+                        // The shop page takes the photo while it is open.
+                        if m.selected == s.id && !calm { Color.clear } else { Photo(id:s.id).matchedGeometryEffect(id:s.id,in:photos) }
+                    }.frame(height:180)
                     details(s).padding(15)
                 }.background(Color.cream).clipShape(RoundedRectangle(cornerRadius:22))
-            }.overlay(alignment:.topTrailing) { heart(s).padding(10) }
+            }.buttonStyle(Press()).overlay(alignment:.topTrailing) { heart(s).padding(10) }
+            .modifier(Settle(order:n,shown:settled))
         }
+        // Rows arrive once per launch, not on every visit.
+        Color.clear.frame(height:0).task { try? await Task.sleep(for:.seconds(1)); settled=true }
     }
     func details(_ s:Shop) -> some View {
         VStack(alignment:.leading,spacing:6) {
@@ -220,16 +253,6 @@ struct Content: View {
         }
     }
     @ViewBuilder func menu(_ s:Shop) -> some View {
-        Photo(id:s.id).frame(height:200).clipShape(RoundedRectangle(cornerRadius:22))
-            .overlay(alignment:.top) {
-                HStack {
-                    Button { m.selected=nil } label: {
-                        Image(systemName:"chevron.left").foregroundStyle(Color.ink).bold().frame(width:44,height:44).floating(true)
-                    }.accessibilityLabel("Back")
-                    Spacer()
-                    heart(s)
-                }.padding(12)
-            }
         details(s)
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
@@ -250,11 +273,11 @@ struct Content: View {
                 Text(rm(i.price)).bold()
                 Spacer()
                 if n > 0 {
-                    chip("−",false) { m.change(s,i.id,-1) }.accessibilityLabel("Remove one")
-                    Text("\(n)")
+                    chip("−",false) { withAnimation(glide) { m.change(s,i.id,-1) } }.accessibilityLabel("Remove one")
+                    Text("\(n)").monospacedDigit().contentTransition(.numericText())
                 }
                 if i.sold == true || s.closed == true { Text("Unavailable").foregroundStyle(Color.sambal) }
-                else { chip("+",true) { m.change(s,i.id,1) }.disabled(n >= 20).accessibilityLabel("Add one") }
+                else { chip("+",true) { withAnimation(glide) { m.change(s,i.id,1) } }.disabled(n >= 20).accessibilityLabel("Add one") }
             }
         }.panel()
     }
@@ -279,7 +302,7 @@ struct Content: View {
                 Button("Clear") { reorder=nil; clear=true }.foregroundStyle(Color.sambal)
             }
             ForEach(m.lines) { dish($0,s) }
-            Button("＋ Add more") { m.selected=s.id }
+            Button("＋ Add more") { withAnimation(glide) { m.selected=s.id } }
             Picker("Method",selection:$m.local.bag.pickup) {
                 Text("Delivery").tag(false); Text("Pickup").tag(true)
             }.pickerStyle(.segmented)
@@ -317,28 +340,31 @@ struct Content: View {
                 }
                 Text(o.status).font(.title3.bold()).foregroundStyle(Color.ink)
                 if o.status == "Cancelled" { Art(name:"order-cancelled").frame(maxWidth:.infinity,maxHeight:130) }
-                else {
-                    let stages = o.pickup ? ["Received","Preparing","Ready","Completed"] : ["Received","Preparing","Ready","On the way","Completed"]
-                    HStack(spacing:4) {
-                        ForEach(stages.indices,id:\.self) { k in
-                            Capsule().fill(k <= (stages.firstIndex(of:o.status) ?? 0) ? Color.pandan : Color.line).frame(height:6)
-                        }
-                    }
-                }
                 Text(o.summary)
                 Text((o.pickup ? "Pickup" : "Delivery")+" · "+rm(o.total))
-                if o.status == "Received" {
-                    Button("Cancel order",role:.destructive) { Task { await m.send(["id":o.id,"status":"Cancelled"]) } }
+                if o.active {
+                    Button { withAnimation(glide) { m.tracking=o.id } } label: { Text("Track order").action() }.buttonStyle(Press())
                 }
-                if o.status == "Completed" {
-                    HStack { ForEach(1...5,id:\.self) { n in
-                        Button(n <= o.rating ? "★" : "☆") { Task { await m.send(["id":o.id,"rating":n]) } }.font(.title).foregroundStyle(Color.sambal)
-                    } }
-                }
-                Button("Order again") {
-                    if count > 0 { reorder=o; clear=true } else { m.replace(o) }
-                }.bold().foregroundStyle(Color.ink).padding(.horizontal,16).frame(minHeight:44).background(Color.surface,in:Capsule())
+                actions(o)
             }.frame(maxWidth:.infinity,alignment:.leading).panel().disabled(m.busy)
+        }
+    }
+    /// What the customer can still do with an order.
+    @ViewBuilder func actions(_ o:Order) -> some View {
+        if o.status == "Received" {
+            Button("Cancel order",role:.destructive) { Task { await m.send(["id":o.id,"status":"Cancelled"]) } }
+                .foregroundStyle(Color.sambal).frame(minHeight:44)
+        }
+        if o.status == "Completed" {
+            HStack { ForEach(1...5,id:\.self) { n in
+                Button(n <= o.rating ? "★" : "☆") { Task { await m.send(["id":o.id,"rating":n]) } }
+                    .font(.title).foregroundStyle(Color.sambal).buttonStyle(Press()).accessibilityLabel("\(n) stars")
+            } }
+        }
+        if !o.active || m.tracking == nil {
+            Button("Order again") {
+                if count > 0 { reorder=o; clear=true } else { withAnimation(glide) { m.replace(o) } }
+            }.bold().padding(.horizontal,16).frame(minHeight:44).background(Color.surface,in:Capsule())
         }
     }
 }

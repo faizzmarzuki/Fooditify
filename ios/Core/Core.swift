@@ -16,6 +16,12 @@ struct Order: Codable, Identifiable {
     let qty: [String:Int]
     let total, rating: Int
     let pickup: Bool
+    var riderName: String? = nil
+    /// Where the rider is. Only sent while the order is on the way.
+    var lat: Double? = nil, lng: Double? = nil
+
+    var stages: [String] { ["Received","Preparing","Ready"] + (pickup ? [] : ["On the way"]) + ["Completed"] }
+    var active: Bool { status != "Completed" && status != "Cancelled" }
 }
 func rm(_ value: Int) -> String { String(format: "RM %.2f", Double(value)/100) }
 

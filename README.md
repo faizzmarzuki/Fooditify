@@ -16,7 +16,7 @@ The shared folders hold models, networking, colors, springs, controls and artwor
 
 ## Customer navigation and preview
 
-The three tabs are Explore, Orders and Profile. Explore has a Saved shortcut next to Around you. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. The progress bars on Orders reflect changes from the staff desk.
+The three tabs are Explore, Orders and Profile. Explore has a Saved shortcut next to Around you. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. While the order is on the way, iOS shows the rider on Apple's map. Android shows a riding scene and a button that opens the rider's position in the phone's map app.
 
 **Foodify-tour.html** beside this folder shows six SwiftUI renders from before the mango redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 

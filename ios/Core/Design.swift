@@ -99,6 +99,28 @@ extension View {
     }
 }
 
+/// Shrinks a card or button slightly under the finger.
+struct Press: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var calm
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed && !calm ? 0.96 : 1)
+            .opacity(configuration.isPressed && calm ? 0.7 : 1).animation(Motion.snap,value:configuration.isPressed)
+    }
+}
+
+/// Brings a row in after the ones above it.
+struct Settle: ViewModifier {
+    let order: Int
+    @State var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var calm
+    func body(content: Self.Content) -> some View {
+        content.opacity(shown ? 1 : 0).offset(y:shown || calm ? 0 : 28)
+            .onAppear {
+                withAnimation(calm ? .easeOut(duration:0.2) : Motion.settle.delay(Double(min(order,5))*0.06)) { shown=true }
+            }
+    }
+}
+
 /// Fills an empty or failed screen.
 struct Notice: View {
     let art, title, detail: String
