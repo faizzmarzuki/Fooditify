@@ -66,7 +66,7 @@ class Store(app:Application):AndroidViewModel(app) {
     }
     fun replace(o:Order?=null){
         if(local.pending==null) bag=Bag(shop=o?.shop?:"",qty=o?.qty.orEmpty(),pickup=bag.pickup,
-            name=bag.name,phone=bag.phone,address=bag.address)
+            name=bag.name,phone=bag.phone,address=bag.address,promo=if(o==null) "" else bag.promo)
         prune()
         go(2)
     }

@@ -84,12 +84,17 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 ### 2. Customer app
 
+Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already know. Evidence for each choice is in [design/RESEARCH.md](design/RESEARCH.md).
+
 - [ ] Welcome, location permission, sign in, address search with a map pin.
 - [x] Home: address bar, search, category photos, offers, shop rows. No skeleton: the saved menu shows at once.
+- [x] Home and shop page rebuilt from research: order again, slim promotion, fee on every card, + on the photo.
 - [x] Shop page: photo grows into a collapsing header, pinned title bar, closed state.
 - [ ] Shop page: sticky menu sections and search in menu, once menus have sections and more than two dishes.
 - [ ] Dish sheet: options, quantity, note.
-- [ ] Bag and checkout: edit, delivery or pickup, promo, fees in plain sight, payment method.
+- [x] Bag and checkout: edit, delivery or pickup, arrival time, promo, fees and total in plain sight.
+- [ ] Checkout: payment method.
+- [ ] Halal and vegetarian filters, from details each shop supplies and someone checks.
 - [x] Live tracking: a scene for each status, cancel while allowed, rider on Apple's map on iOS.
 - [ ] Live tracking: map inside the Android app (needs a Google Maps key), arrival notice, call or message rider, travelled route.
 - [ ] Delivered: rate shop and rider, reorder, receipt, get help.

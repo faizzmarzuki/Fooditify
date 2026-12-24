@@ -2,7 +2,7 @@
 
 Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. Each app works today. The shop app handles orders, prices and sold-out dishes. Keys are still issued in a browser on the staff desk. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
 
-The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`.
+The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`. [design/RESEARCH.md](design/RESEARCH.md) records what the customer screens are based on.
 
 ## Layout
 
@@ -16,11 +16,11 @@ The shared folders hold models, networking, colors, springs, controls and artwor
 
 ## Customer navigation and preview
 
-The three tabs are Explore, Orders and Profile. Explore has a Saved shortcut next to Around you. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. While the order is on the way, iOS shows the rider on Apple's map. Android shows a riding scene and a button that opens the rider's position in the phone's map app.
+The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. **Track order** opens a live screen that follows the status from the staff desk and rider. While the order is on the way, iOS shows the rider on Apple's map. Android shows a riding scene and a button that opens the rider's position in the phone's map app.
 
 **Foodify-tour.html** beside this folder shows six SwiftUI renders from before the mango redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
-Both clients use the curved Foodify wordmark in the header, promotion and profile. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/core/src/main/res/drawable-nodpi/`.
+Both clients use the curved Foodify wordmark in the profile. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/core/src/main/res/drawable-nodpi/`.
 
 SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular material on earlier releases. Android uses Material 3 1.5.0, expressive motion, a short navigation bar and an extended floating bag button.
 
@@ -28,7 +28,7 @@ SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular
 
 1. Double-click **Start Foodify.command** or run `python3 server/api.py` from this directory. Keep Terminal open. It prints a temporary admin key. Use Control-C to stop.
 2. Run `ios/preview.sh Customer` and open the app in `build/`. If a previous preview is running, quit it first. The preview uses the iOS views compiled for Apple Silicon macOS. `Shop` and `Rider` work the same way. **Foodify Preview.app** next to this folder is an older build without the redesign.
-3. Tap **Use FEAST5**, open **Stack & Co.**, add one burger and one fries. Open **Bag**. With delivery, RM 25.40 of food plus RM 3 delivery less RM 5 comes to RM 23.40. Pickup costs RM 20.40. Use a test name, 0123456789 and Unit 7, Test Street, KL. Choose **Place order**.
+3. Tap the **FEAST5** promotion, open **Stack & Co.**, add one burger and one fries. Open **Bag**. With delivery, RM 25.40 of food plus RM 3 delivery less RM 5 comes to RM 23.40. Pickup costs RM 20.40. Use a test name, 0123456789 and Unit 7, Test Street, KL. Choose **Place order**.
 4. Visit [the staff desk](http://127.0.0.1:8787/) on this Mac. Paste the key from Terminal and select Stack & Co. Advance the order through Preparing, Ready, On the way and Completed. Pickup skips On the way. A buyer or restaurant can cancel while Received.
 5. Keep **Orders** open. Updates arrive as soon as the status changes. Rate the completed order or reorder at current prices. To test seller access, issue a key for one shop and sign in with it in a second window. Reissuing revokes the old seller key.
 
@@ -75,7 +75,7 @@ Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the ser
 
 ## Design and boundaries
 
-Search by dish, cuisine, restaurant or neighborhood. Filter free delivery or sort by time. Hearts, profile, bag, order history and a guest identifier persist locally. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 25. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
+Search by dish, cuisine, restaurant or neighborhood. Filter free delivery, or sort by time or rating. Hearts, profile, bag, order history and a guest identifier persist locally. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 25. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
 
 The local staff desk supports price and stock changes, open or pause, issuing shop keys and managing orders. Restaurants and their first dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
 

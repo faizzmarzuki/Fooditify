@@ -65,7 +65,7 @@ struct Local: Codable {
         var b = bag
         b.qty = order?.qty ?? [:]
         b.shop = order?.shop ?? ""
-        b.note = ""; b.promo = ""; b.id = UUID().uuidString
+        b.note = ""; b.promo = order == nil ? "" : bag.promo; b.id = UUID().uuidString
         local.bag = b
         prune()
         page = 2

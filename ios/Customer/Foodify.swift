@@ -34,6 +34,7 @@ struct Content: View {
     @State private var category = "All"
     @State private var free = false
     @State private var fast = false
+    @State private var top = false
     @State private var clear = false
     @State private var reorder: Order?
     @State private var settled = false
@@ -88,7 +89,11 @@ struct Content: View {
                     if count > 0 && (m.page != 2 || m.selected != nil) && order == nil {
                         Button { go(2) } label: {
                             HStack {
-                                Label("View bag  ·  \(count)",systemImage:"bag.fill")
+                                Image(systemName:"bag.fill")
+                                VStack(alignment:.leading,spacing:1) {
+                                    Text("View bag  ·  \(count)")
+                                    if !m.bag.pickup { Text(m.fee == 0 ? "Free delivery" : "Includes "+delivery(m.fee)).font(.caption) }
+                                }
                                 Spacer()
                                 Text(rm(m.total)).monospacedDigit()
                             }.contentTransition(.numericText()).action()
@@ -99,6 +104,12 @@ struct Content: View {
                             SpringKeyframe(1,duration:0.4,spring:.init(response:0.3,dampingRatio:0.5))
                         }
                         .transition(calm ? .opacity : .move(edge:.bottom).combined(with:.opacity))
+                    }
+                    // The total and the button stay in sight for the whole page.
+                    if m.page == 2 && m.selected == nil && order == nil && count > 0 && m.local.pending == nil, let s = m.shop {
+                        Button { Task { await m.send() } } label: {
+                            HStack { Text("Place order"); Spacer(); Text(rm(m.total)).monospacedDigit() }.contentTransition(.numericText()).action()
+                        }.buttonStyle(Press()).disabled(m.busy || s.closed == true || m.lines.contains { $0.sold == true })
                     }
                     HStack(spacing:3) {
                         ForEach(tabs.indices,id:\.self) { n in
@@ -169,55 +180,85 @@ struct Content: View {
                 && (query.isEmpty || terms.joined(separator:" ").localizedCaseInsensitiveContains(query))
         }
         if fast && m.page == 0 { a.sort { $0.mins < $1.mins } }
+        if top && m.page == 0 { a.sort { $0.rating > $1.rating } }
         return a
+    }
+    /// The latest finished order from each open shop.
+    var again: [(Shop,Order)] {
+        var seen = Set<String>()
+        return m.local.orders.filter { $0.status == "Completed" && seen.insert($0.shop).inserted }
+            .compactMap { o in m.shops.first { $0.id == o.shop && $0.closed != true }.map { ($0,o) } }
+    }
+    func section(_ s:String) -> some View { Text(s).font(.title2.bold()).accessibilityAddTraits(.isHeader) }
+    func delivery(_ fee:Int) -> String { fee == 0 ? "Free delivery" : rm(fee)+" delivery" }
+    func wait(_ s:Shop) -> String { "\(s.mins)–\(s.mins+10) min" }
+    /// Something the customer finished before, ready to go back in the bag.
+    func reorderCard(_ s:Shop,_ o:Order) -> some View {
+        Button { again(o) } label: {
+            VStack(alignment:.leading,spacing:2) {
+                Photo(id:s.id).frame(width:230,height:112).clipShape(RoundedRectangle(cornerRadius:20)).padding(.bottom,6)
+                Text(s.name).font(.headline).lineLimit(1)
+                Text(o.summary).font(.subheadline).foregroundStyle(Color.muted).lineLimit(1)
+                Text(wait(s)+"  ·  "+delivery(s.fee)).font(.subheadline)
+            }.frame(width:230,alignment:.leading)
+        }.buttonStyle(Press())
+    }
+    func again(_ o:Order) {
+        if count > 0 { reorder=o; clear=true } else { withAnimation(glide) { m.replace(o) } }
+    }
+    var promo: some View {
+        let on = m.bag.promo == "FEAST5"
+        return Button { m.local.bag.promo="FEAST5" } label: {
+            VStack(alignment:.leading,spacing:3) {
+                Text("RM 5 off food from RM 25").font(.headline)
+                Text(on ? "✓ FEAST5 is in your bag" : "Tap to use FEAST5").font(.subheadline)
+            }.padding(16).padding(.trailing,110).frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(promoInk)
+                .background(alignment:.trailing) { Photo(id:"sushi").frame(width:110).clipped() }
+                .background(promoGround).clipShape(RoundedRectangle(cornerRadius:20))
+        }.buttonStyle(Press()).allowsHitTesting(!on)
     }
     @ViewBuilder var explore: some View {
         if m.page == 0 {
             HStack {
                 Button { go(4) } label: {
                     VStack(alignment:.leading) {
-                        Text("DELIVER TO").font(.caption.bold()).foregroundStyle(Color.sambal)
-                        Label(m.bag.address.isEmpty ? "Kuala Lumpur" : m.bag.address, systemImage:"location.fill")
-                            .font(.headline).lineLimit(1)
+                        Text("Deliver to").font(.footnote).foregroundStyle(Color.muted)
+                        Text((m.bag.address.isEmpty ? "Kuala Lumpur" : m.bag.address)+" ▾").font(.headline).lineLimit(1)
                     }
                 }
                 Spacer()
-                Wordmark().frame(width:116,height:45)
+                Button { go(1) } label: { Image(systemName:"heart").font(.title3).frame(width:44,height:44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Saved places")
             }
             HStack {
                 Image(systemName:"magnifyingglass")
                 TextField("Search dishes or restaurants",text:$query).textFieldStyle(.plain)
                 if !query.isEmpty { Button("Clear") { query="" } }
-            }.panel()
-            if query.isEmpty {
-                Button { m.local.bag.promo="FEAST5"; m.error="FEAST5 applied. Spend RM 25 on food to save RM 5." } label: {
-                    ZStack(alignment:.leading) {
-                        Photo(id:"sushi")
-                        LinearGradient(colors:[promoGround,promoGround.opacity(0.96),.clear],startPoint:.leading,endPoint:.trailing)
-                        VStack(alignment:.leading,spacing:6) {
-                            Photo(id:"foodify_light",logo:true).frame(width:85,height:32)
-                            Text("RM 5 off").font(.largeTitle.bold())
-                            Text("On food from RM 25").font(.subheadline)
-                            Text("Use FEAST5  →").font(.caption.bold()).padding(10).background(promoInk,in:Capsule()).foregroundStyle(promoGround)
-                        }.padding(20).foregroundStyle(promoInk)
-                    }.frame(height:188).clipShape(RoundedRectangle(cornerRadius:22))
-                }
-            }
+            }.padding(.horizontal,18).padding(.vertical,14).background(Color.cream,in:Capsule())
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:14) {
                     kind("All","rice")
                     ForEach(m.shops) { kind($0.category,$0.id) }
                 }.padding(.vertical,4)
             }
-            HStack {
-                Text("Around you").font(.title2.bold())
-                Spacer()
-                Button { go(1) } label: {
-                    Label("Saved",systemImage:"heart.fill").font(.subheadline.bold()).foregroundStyle(Color.ink)
-                        .padding(.horizontal,15).frame(minHeight:44).floating(true)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack {
+                    chip("Free delivery",free) { withAnimation(glide) { free.toggle() } }
+                    chip("Fastest",fast) { withAnimation(glide) { fast.toggle(); top=false } }
+                    chip("Top rated",top) { withAnimation(glide) { top.toggle(); fast=false } }
                 }
             }
-            HStack { chip("Free delivery",free) { withAnimation(glide) { free.toggle() } }; chip("Fastest",fast) { withAnimation(glide) { fast.toggle() } } }
+            // Browsing only: a search or filter goes straight to its results.
+            if query.isEmpty && category == "All" && !free && !fast && !top {
+                if !again.isEmpty {
+                    section("Order again")
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(alignment:.top,spacing:14) { ForEach(again,id:\.1.id) { reorderCard($0,$1) } }
+                    }
+                }
+                promo
+            }
+            section("Around you")
         } else { Button("‹ Explore") { go(0) }; title("Saved places") }
         if m.shops.isEmpty {
             Notice(art:"something-wrong",title:"Something went wrong",detail:"We couldn’t load any restaurants.")
@@ -232,9 +273,9 @@ struct Content: View {
                     Group {
                         // The shop page takes the photo while it is open.
                         if m.selected == s.id && !calm { Color.clear } else { Photo(id:s.id).matchedGeometryEffect(id:s.id,in:photos) }
-                    }.frame(height:180)
-                    details(s).padding(15)
-                }.background(Color.cream).clipShape(RoundedRectangle(cornerRadius:22))
+                    }.frame(height:168).clipShape(RoundedRectangle(cornerRadius:20))
+                    details(s).padding(.top,8).padding(.bottom,6)
+                }
             }.buttonStyle(Press()).overlay(alignment:.topTrailing) { heart(s).padding(10) }
             .modifier(Settle(order:n,shown:settled))
         }
@@ -242,45 +283,66 @@ struct Content: View {
         Color.clear.frame(height:0).task { try? await Task.sleep(for:.seconds(1)); settled=true }
     }
     func details(_ s:Shop) -> some View {
-        VStack(alignment:.leading,spacing:6) {
+        VStack(alignment:.leading,spacing:3) {
             HStack {
                 Text(s.name).font(.title3.bold())
                 Spacer()
-                Text("★ " + s.rating).foregroundStyle(Color.sambal).bold()
+                Text("★ " + s.rating).bold()
+            }
+            // The fee is on every card, so it is never a surprise at checkout.
+            if s.closed == true { Text("Paused") } else {
+                let fee = Text(delivery(s.fee)).bold().foregroundStyle(s.fee == 0 ? Color.pandan : Color.ink)
+                Text("\(fee)  ·  \(wait(s))")
             }
             Text("\(s.category) · \(s.area)").foregroundStyle(Color.muted)
-            Text(s.closed == true ? "Paused" : "\(s.mins)–\(s.mins+10) min  ·  " + (s.fee == 0 ? "Free delivery" : rm(s.fee)+" delivery")).font(.subheadline.bold()).foregroundStyle(Color.ink)
-        }
+        }.font(.subheadline)
     }
     @ViewBuilder func menu(_ s:Shop) -> some View {
         details(s)
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
         if s.items.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"This restaurant is still setting up its menu.") }
-        ForEach(s.items) { dish($0,s) }
+        dishes(s.items,s)
+    }
+    func dishes(_ items:[Dish],_ s:Shop) -> some View {
+        VStack(spacing:0) {
+            ForEach(items) { i in
+                if i.id != items.first?.id { Divider() }
+                dish(i,s)
+            }
+        }
     }
     func dish(_ i:Dish,_ s:Shop) -> some View {
+        let out = i.sold == true || s.closed == true
+        return HStack(alignment:.top,spacing:16) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(i.name).font(.headline)
+                Text(rm(i.price))
+                Text(i.detail).foregroundStyle(Color.muted).font(.subheadline)
+                if out { Text("Unavailable").bold().foregroundStyle(Color.sambal) }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            Photo(id:i.id).frame(width:120,height:120).clipShape(RoundedRectangle(cornerRadius:20)).opacity(out ? 0.45 : 1)
+                .overlay(alignment:.bottomTrailing) { stepper(i,s,out).padding(4) }
+        }.padding(.vertical,14)
+    }
+    /// A round + on the photo, which opens into − 1 + once the dish is in the bag.
+    @ViewBuilder func stepper(_ i:Dish,_ s:Shop,_ out:Bool) -> some View {
         let n = m.bag.qty[i.id] ?? 0
-        return VStack(alignment:.leading) {
-            HStack {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(i.name).font(.headline)
-                    Text(i.detail).foregroundStyle(Color.muted).font(.subheadline)
-                }
-                Spacer()
-                Photo(id:i.id).frame(width:96,height:96).clipShape(RoundedRectangle(cornerRadius:16))
-            }
-            HStack {
-                Text(rm(i.price)).bold()
-                Spacer()
+        if n > 0 || !out {
+            HStack(spacing:0) {
                 if n > 0 {
-                    chip("−",false) { withAnimation(glide) { m.change(s,i.id,-1) } }.accessibilityLabel("Remove one")
-                    Text("\(n)").monospacedDigit().contentTransition(.numericText())
+                    step("minus") { m.change(s,i.id,-1) }.accessibilityLabel("Remove one \(i.name)")
+                    // Fixed size: large text would not fit on the photo.
+                    Text("\(n)").font(.system(size:16,weight:.bold)).monospacedDigit().contentTransition(.numericText()).frame(minWidth:22)
                 }
-                if i.sold == true || s.closed == true { Text("Unavailable").foregroundStyle(Color.sambal) }
-                else { chip("+",true) { withAnimation(glide) { m.change(s,i.id,1) } }.disabled(n >= 20).accessibilityLabel("Add one") }
-            }
-        }.panel()
+                if !out { step("plus") { m.change(s,i.id,1) }.disabled(n >= 20).accessibilityLabel("Add one \(i.name)") }
+            }.background(Color.surface,in:Capsule()).shadow(color:.black.opacity(0.2),radius:3,y:1)
+        }
+    }
+    func step(_ icon:String,_ fn:@escaping ()->Void) -> some View {
+        Button { withAnimation(glide) { fn() } } label: {
+            Image(systemName:icon).font(.system(size:17,weight:.semibold)).frame(width:44,height:44).contentShape(Circle())
+        }
     }
     var contact: some View {
         VStack(spacing:14) {
@@ -302,23 +364,22 @@ struct Content: View {
                 Text(s.name).font(.headline); Spacer()
                 Button("Clear") { reorder=nil; clear=true }.foregroundStyle(Color.sambal)
             }
-            ForEach(m.lines) { dish($0,s) }
-            Button("＋ Add more") { withAnimation(glide) { m.selected=s.id } }
             Picker("Method",selection:$m.local.bag.pickup) {
                 Text("Delivery").tag(false); Text("Pickup").tag(true)
             }.pickerStyle(.segmented)
-            if m.bag.pickup { Text("Collect at " + s.area) }
+            Text(m.bag.pickup ? "Collect at "+s.area : "Arrives in about "+wait(s)).font(.headline)
+            dishes(m.lines,s)
+            Button("＋ Add more") { withAnimation(glide) { m.selected=s.id } }
             contact
             TextField("Instructions for the kitchen",text:$m.local.bag.note).textFieldStyle(.roundedBorder)
             TextField("Promo code (FEAST5)",text:$m.local.bag.promo).textFieldStyle(.roundedBorder)
                 .onChange(of:m.bag.promo) { _,v in m.local.bag.promo=v.uppercased() }
             if !m.bag.promo.isEmpty && m.discount == 0 { Text("Use FEAST5 with RM 25 or more, or clear the code.").foregroundStyle(Color.sambal) }
             VStack(spacing:10) {
-                cost("Food",m.subtotal); cost("Delivery",m.fee); cost("Savings",-m.discount)
+                cost("Food",m.subtotal); cost("Delivery",m.fee)
+                if m.discount > 0 { cost("Savings",-m.discount) }
                 Divider(); cost("Cash at handoff",m.total).bold()
             }.panel()
-            Button { Task { await m.send() } } label: { Text("Place order · "+rm(m.total)).action() }
-                .disabled(m.busy || s.closed == true || m.lines.contains { $0.sold == true })
         } else {
             Notice(art:"empty-bag",title:"Your bag is empty",detail:"Add a dish to get started.")
             Button { go(0) } label: { Text("Find food").action() }
@@ -365,7 +426,7 @@ struct Content: View {
         }
         if !o.active || m.tracking == nil {
             Button("Order again") {
-                if count > 0 { reorder=o; clear=true } else { withAnimation(glide) { m.replace(o) } }
+                again(o)
             }.bold().padding(.horizontal,16).frame(minHeight:44).background(Color.surface,in:Capsule())
         }
     }
