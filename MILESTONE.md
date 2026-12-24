@@ -70,6 +70,7 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 - [x] Commit the native rewrite.
 - [ ] Decide the public name (see Decisions).
+- [x] Launch all three Android apps on an emulator (Android 15). A full customer order was followed there from bag to delivery.
 - [ ] Install an iOS simulator and launch all three iOS apps. Xcode is installed and they build, but none has been launched yet.
 - [x] Split each project into three apps and one shared core: `ios/{Customer,Shop,Rider,Core}` and `android/{customer,shop,rider,core}`. Core holds models, networking, colours, type, springs and shared controls.
 - [x] Keep the ID `my.foodify.app`. Add `my.foodify.shop` and `my.foodify.rider`.
@@ -184,7 +185,7 @@ Rules for every screen:
 - Reduced motion on: replace movement with a short fade. Nothing loops.
 - Never animate a success the server has not confirmed.
 - A new tap interrupts a running animation.
-- Hold the phone's full refresh rate on a mid-range Android phone. Remove the effect if it drops frames.
+- Hold the phone's full refresh rate on a mid-range Android phone. Remove the effect if it drops frames. Still to measure on a real phone: the emulator is too slow to judge.
 - Use built-in tools first: `matchedGeometryEffect`, `TimelineView` and `sensoryFeedback` on iOS; `SharedTransitionLayout`, `AnimatedContent` and `animateItem` on Android.
 - Follow familiar delivery-app patterns. Do not copy another company's artwork, icons or wording.
 

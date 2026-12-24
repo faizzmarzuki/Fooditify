@@ -39,7 +39,7 @@ import kotlin.math.*
     }
     Column(Modifier.widthIn(max=650.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)){
-        TextButton({m.go(3)}){Text("‹ Orders")}
+        TextButton({m.go(3)}){Text("‹ Orders",color=palette.ink)}
         AnimatedContent(o,contentKey={it.status},label="status",
             transitionSpec={(fadeIn(Motion.settle())+scaleIn(Motion.settle(),.92f)) togetherWith fadeOut(Motion.snap())}){ shown->
             val (title,detail)=headline(shown,name,shop?.area.orEmpty())

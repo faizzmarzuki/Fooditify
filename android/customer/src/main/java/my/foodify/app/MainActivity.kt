@@ -59,7 +59,9 @@ class MainActivity:ComponentActivity(){
     Image(painterResource(photos.getValue(id)),null,modifier,contentScale=ContentScale.Crop)
 }
 @Composable private fun Field(label:String,value:String,change:(String)->Unit){
-    OutlinedTextField(value,change,label={Text(label)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),singleLine=true)
+    OutlinedTextField(value,change,label={Text(label)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),singleLine=true,
+        // Mango is too pale for thin lines and small text.
+        colors=OutlinedTextFieldDefaults.colors(focusedLabelColor=palette.ink,focusedBorderColor=palette.ink,cursorColor=palette.ink))
 }
 @Composable private fun Contact(m:Store){
     Panel {
@@ -75,8 +77,8 @@ class MainActivity:ComponentActivity(){
             if(saved) "Unsave restaurant" else "Save restaurant", tint=palette.sambal)
     }
 }
-@Composable private fun Details(s:Shop){
-    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+@Composable private fun Details(s:Shop,modifier:Modifier=Modifier){
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
         Row {
             Text(s.name,Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold)
             Text("★ "+s.rating,color=palette.sambal,fontWeight=FontWeight.Bold)
@@ -127,7 +129,7 @@ class MainActivity:ComponentActivity(){
 private data class Place(val page:Int,val shop:String?,val order:String?)
 
 /** A shop's page. The tapped photo grows into the header, which shrinks to a title bar on scroll. */
-@Composable private fun ShopPage(m:Store,s:Shop,photo:Modifier){
+@Composable private fun ShopPage(m:Store,s:Shop,photo:Modifier,above:Modifier){
     val list=rememberLazyListState()
     val tall=260.dp
     val start=with(LocalDensity.current){ (tall-130.dp).toPx() }
@@ -139,19 +141,22 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     Box(Modifier.widthIn(max=650.dp).fillMaxSize()){
         LazyColumn(state=list,contentPadding=PaddingValues(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             item {
-                Photo(s.id,Modifier.graphicsLayer { if(list.firstVisibleItemIndex==0) translationY=list.firstVisibleItemScrollOffset/2f }
-                    .then(photo).fillMaxWidth().height(tall))
-                Column(Modifier.offset(y=(-26).dp).fillMaxWidth()
-                    .background(palette.surface,RoundedCornerShape(topStart=26.dp,topEnd=26.dp)).padding(horizontal=18.dp)){
-                    Details(s)
-                    if(s.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
-                    Heading("Menu")
+                Box {
+                    Photo(s.id,Modifier.graphicsLayer { if(list.firstVisibleItemIndex==0) translationY=list.firstVisibleItemScrollOffset/2f }
+                        .then(photo).fillMaxWidth().height(tall))
+                    Column(Modifier.padding(top=tall-26.dp).then(above).fillMaxWidth()
+                        .background(palette.surface,RoundedCornerShape(topStart=26.dp,topEnd=26.dp)).padding(18.dp,18.dp,18.dp,0.dp),
+                        verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        Details(s)
+                        if(s.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
+                        Heading("Menu")
+                    }
                 }
             }
             items(s.items,key={it.id}){ Box(Modifier.padding(horizontal=18.dp)){DishRow(m,s,it)} }
         }
         val ground=palette.surface
-        Row(Modifier.fillMaxWidth().drawBehind { drawRect(ground,alpha=folded) }.padding(horizontal=14.dp,vertical=6.dp),
+        Row(above.fillMaxWidth().drawBehind { drawRect(ground,alpha=folded) }.padding(horizontal=14.dp,vertical=6.dp),
             verticalAlignment=Alignment.CenterVertically){
             FilledIconButton({m.selected=null},colors=IconButtonDefaults.filledIconButtonColors(containerColor=ground,contentColor=palette.ink)){
                 Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back")
@@ -169,7 +174,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     val s=m.shop
     val pending=m.local.pending
     Column(verticalArrangement=Arrangement.spacedBy(14.dp)){
-        TextButton({m.go(0)}){Text("‹ Explore")}
+        TextButton({m.go(0)}){Text("‹ Explore",color=palette.ink)}
         Heading("Your bag")
         if(pending!=null){
             if(m.offline) Notice(R.drawable.no_connection,"No connection","Your order isn’t confirmed yet. Reconnect and retry.")
@@ -181,7 +186,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 TextButton(clear){Text("Clear",color=palette.sambal)}
             }
             m.lines.forEach { DishRow(m,s,it) }
-            TextButton({m.selected=s.id}){Text("＋ Add more")}
+            TextButton({m.selected=s.id}){Text("＋ Add more",color=palette.ink)}
             Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 listOf("Delivery","Pickup").forEachIndexed { n,t->
                     FilterChip(m.bag.pickup==(n==1),{m.bag=m.bag.copy(pickup=n==1)},{Text(t)})
@@ -200,7 +205,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 enabled=!m.busy && !s.closed && m.lines.none { it.sold }){
                 Text("Place order · "+rm(m.total))
             }
-        } else {
+        } else if(m.page==2){ // Not while this page fades out after ordering.
             Notice(R.drawable.empty_bag,"Your bag is empty","Add a dish to get started.")
             Button({m.go(0)},Modifier.fillMaxWidth().heightIn(min=54.dp)){Text("Find food")}
         }
@@ -254,11 +259,11 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     }
     m.error?.let { msg->
         AlertDialog({m.error=null},title={Text("Foodify")},text={Text(msg)},
-            confirmButton={TextButton({m.error=null}){Text("OK")}})
+            confirmButton={TextButton({m.error=null}){Text("OK",color=palette.ink)}})
     }
     if(confirm) AlertDialog({confirm=false},title={Text(if(reorder==null) "Clear bag?" else "Replace current bag?")},
-        confirmButton={TextButton({m.replace(reorder);confirm=false}){Text("Confirm")}},
-        dismissButton={TextButton({confirm=false}){Text("Keep bag")}})
+        confirmButton={TextButton({m.replace(reorder);confirm=false}){Text("Confirm",color=palette.ink)}},
+        dismissButton={TextButton({confirm=false}){Text("Keep bag",color=palette.ink)}})
     Scaffold(Modifier.imePadding(),bottomBar={
         Column {
             AnimatedVisibility(m.count>0 && (m.page!=2 || selected!=null) && (selected!=null || m.tracking==null),
@@ -310,7 +315,9 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 val shop=m.shops.find { it.id==place.shop }
                 val order=m.local.orders.find { it.id==place.order }
                 Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-                if(shop!=null) ShopPage(m,shop,flying(shop.id))
+                if(shop!=null) ShopPage(m,shop,flying(shop.id),
+                    // Keeps the name and buttons over the flying photo, which is drawn above the page.
+                    Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay=1f).animateEnterExit(fadeIn(Motion.settle()),fadeOut(Motion.settle())))
                 else if(order!=null) Tracking(m,order){if(m.count>0){reorder=order;confirm=true}else m.replace(order)}
                 else LazyColumn(Modifier.widthIn(max=650.dp).fillMaxSize(),if(place.page==0) home else rememberLazyListState(),
                     contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -360,7 +367,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                         leadingIcon={Icon(Icons.Default.Search,null)},
                                         trailingIcon={if(query.isNotEmpty()) IconButton({query=""}){Icon(Icons.Default.Close,"Clear")}},
                                         colors=TextFieldDefaults.colors(focusedContainerColor=palette.cream,unfocusedContainerColor=palette.cream,
-                                            focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+                                            focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent,cursorColor=palette.ink))
                                 }
                                 if(query.isEmpty()) item {
                                     Box(Modifier.fillMaxWidth().heightIn(min=156.dp).clip(Round).clickable {
@@ -382,7 +389,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                         item { Kind("All","rice",category=="All"){category="All"} }
                                         items(m.shops){ k-> Kind(k.category,k.id,category==k.category){category=k.category} }
                                     }
-                                    Row(verticalAlignment=Alignment.CenterVertically){
+                                    Row(Modifier.padding(top=12.dp),verticalAlignment=Alignment.CenterVertically){
                                         Heading("Around you")
                                         Spacer(Modifier.weight(1f))
                                         FilledTonalButton({m.go(1)}){
@@ -395,7 +402,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                         FilterChip(fast,{fast=!fast},{Text("Fastest")},shape=CircleShape)
                                     }
                                 }
-                            } else item { TextButton({m.go(0)}){Text("‹ Explore")}; Heading("Saved places") }
+                            } else item { TextButton({m.go(0)}){Text("‹ Explore",color=palette.ink)}; Heading("Saved places") }
                             val results=m.shops.filter { s->
                                 if(place.page==1) s.id in m.local.saved else
                                     (!free || s.fee==0) && (category=="All" || category==s.category) &&
@@ -412,7 +419,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                 Box(Modifier.animateItem().settle(n,settled).press { m.selected=s.id }.clip(Round).background(palette.cream)){
                                     Column {
                                         Photo(s.id,flying(s.id).fillMaxWidth().height(180.dp))
-                                        Details(s)
+                                        Details(s,Modifier.padding(14.dp))
                                     }
                                     Box(Modifier.align(Alignment.TopEnd).padding(8.dp)){Heart(m,s)}
                                 }
