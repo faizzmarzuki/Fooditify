@@ -1,0 +1,74 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foodify • Restaurant desk</title>
+<style>
+body{font:16px/1.55 system-ui;color:#523700;background:#ffefc7;margin:4% auto;max-width:1024px;padding:16px}
+article,header{background:#fffcf5;border-radius:18px;padding:20px;margin:12px 0}
+b{color:#864711}h1{letter-spacing:-1.5px}input,button,select{font:inherit;border:1px solid #93744a;color:#523700;accent-color:#523700;padding:9px;border-radius:10px;margin:4px;max-width:85%}
+button{background:#523700;color:#ffefc7;cursor:pointer;border:none;padding-inline:16px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:20px}small{display:block;color:#705639}article{overflow-wrap:anywhere}
+</style>
+<header><h1><b>Foodify</b> / Restaurant desk</h1>
+<form><input type=password placeholder="Staff key" required><button>Sign in</button></form>
+<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button onclick="location.reload()">Sign out</button></div>
+</header>
+<div role=alert></div><main><section></section><aside></aside></main>
+<script>
+const $=s=>document.querySelector(s), picker=$('select')
+let token, role, timer
+async function api(path,body){
+ const res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)})
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ return data
+}
+function error(e){$('[role=alert]').textContent=e.message}
+function el(parent,tag,text=''){let a=document.createElement(tag);a.textContent=text;parent.append(a);return a}
+function act(parent,label,fn){el(parent,'button',label).onclick=async()=>{try{await fn();await refresh()}catch(e){error(e)}}}
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+ token=$('input').value.trim();role=await api('staff')
+ for(const s of await api('menu'))if(role.admin||role.shop===s.id)el(picker,'option',s.name).value=s.id
+ $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=!role.admin
+ await refresh()
+ timer=setInterval(()=>orders().catch(error),7000)
+ }catch(e){error(e)}
+}
+picker.onchange=()=>refresh()
+$('#assign').onclick=async()=>{
+ if(confirm('Replace the current seller key for this restaurant?'))try{
+ prompt('Copy this key now. It will only be shown once.',(await api('assign',{shop:picker.value})).token)
+ }catch(e){error(e)}
+}
+async function orders(){
+ const all=await api('orders'),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
+ const rows=all.filter(o=>o.shop===picker.value)
+ if(!rows.length)el(box,'article','No orders yet')
+ for(const o of rows){
+ const card=el(box,'article')
+ el(card,'b',o.status+' · RM '+(o.total/100).toFixed(2))
+ el(card,'small','#'+o.id.slice(0,8)+' · '+new Date(o.created).toLocaleString())
+ el(card,'p',o.summary);el(card,'div',o.name+' · '+o.phone)
+ el(card,'div',o.pickup?'Pickup':'Deliver to '+o.address)
+ if(o.note)el(card,'p',o.note)
+ if(o.rating)el(card,'p',o.rating+' / 5 stars')
+ const next={Received:'Preparing',Preparing:'Ready',Ready:o.pickup?'Completed':'On the way','On the way':'Completed'}[o.status]
+ if(next)act(card,'Mark '+next,()=>api('update',{id:o.id,status:next}))
+ if(o.status==='Received')act(card,'Decline',()=>confirm('Decline this order?')&&api('update',{id:o.id,status:'Cancelled'}))
+ }
+}
+async function refresh(){
+ try{
+ error({message:''});await orders()
+ const s=(await api('menu')).find(s=>s.id===picker.value),box=$('aside')
+ box.replaceChildren();el(box,'h2','Menu · '+s.area)
+ act(box,s.closed?'Open restaurant':'Pause orders',()=>api('menu',{shop:s.id,closed:!s.closed}))
+ for(const i of s.items){
+ const card=el(box,'article');el(card,'h3',i.name);el(card,'span','RM ')
+ const field=el(card,'input');field.type='number';field.step='.01';field.value=(i.price/100).toFixed(2)
+ const save=sold=>api('menu',{shop:s.id,item:i.id,price:Math.round(field.value*100),sold})
+ act(card,'Save price',()=>save(!!i.sold));act(card,i.sold?'Restock':'Mark sold out',()=>save(!i.sold))
+ }
+ }catch(e){error(e)}
+}
+</script>

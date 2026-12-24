@@ -12,3 +12,12 @@ web-build/
 
 # macOS
 .DS_Store
+.gradle/
+build/
+local.properties
+*.sqlite*
+__pycache__/
+xcuserdata/
+*.xcuserstate
+.env
+.kotlin/
