@@ -76,7 +76,7 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 - [x] Server: replace the 8-second polling with live updates.
 - [x] Add the design tokens and illustrations to both cores, light and dark.
 - [ ] Bundle Plus Jakarta Sans in both cores. The apps use the system font until then.
-- [ ] Limit wrong pickup-code attempts.
+- [x] Limit wrong pickup-code attempts to five per rider on each order.
 
 **Done when** all six apps launch showing the shared design, and server tests prove a rider cannot read or change another rider's order.
 

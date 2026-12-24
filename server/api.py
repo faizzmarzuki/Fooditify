@@ -18,6 +18,7 @@ DB = os.getenv('FOODIFY_DB', str(ROOT / 'foodify.sqlite'))
 ADMIN = os.getenv('FOODIFY_ADMIN') or secrets.token_urlsafe(32)
 SHOPS = {s['id']: s for s in json.loads(MENU.read_text())}
 HOLD = 25
+TRIES = 5
 changed = threading.Condition()
 changes = 0
 STEPS = ['Received', 'Preparing', 'Ready', 'On the way', 'Completed']
@@ -79,6 +80,7 @@ def checkout(body, shop):
 def view(db, order, role):
     """The parts of an order this role may see."""
     seen = dict(order)
+    seen.pop('tries', None)
     if role != 'staff':
         # The shop shows the code; the rider types it in to prove they are at the counter.
         seen.pop('code', None)
@@ -124,22 +126,23 @@ def ride(db, route, rider, body):
         # No customer details until the rider accepts.
         return [{k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}
                 for o in (json.loads(r[0]) for r in db.execute('SELECT data FROM orders ORDER BY rowid'))
-                if waiting(o)] if me['online'] else []
+                if waiting(o, rider)] if me['online'] else []
     require(route == 'POST /accept', 'Access denied')
     row = db.execute('SELECT data FROM orders WHERE id=?', (body['id'],)).fetchone()
     require(row, 'This delivery is no longer available')
     order = json.loads(row[0])
     if order.get('rider') != rider:
         require(me['online'], 'Go online first')
-        require(waiting(order), 'This delivery is no longer available')
+        require(waiting(order, rider), 'This delivery is no longer available')
         require(not active(db, rider), 'Finish your current delivery first')
         order.update(rider=rider, code=f'{secrets.randbelow(10000):04}')
         db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), order['id']))
     return view(db, order, 'rider')
 
 
-def waiting(order):
-    return not order['pickup'] and not order.get('rider') and order['status'] in ('Preparing', 'Ready')
+def waiting(order, rider):
+    return (not order['pickup'] and not order.get('rider') and order['status'] in ('Preparing', 'Ready')
+            and order.get('tries', {}).get(rider, 0) < TRIES)
 
 
 def handle(db, route, key, body):
@@ -219,6 +222,8 @@ def handle(db, route, key, body):
         # Riders can hand a trip back before pickup. After that only an admin can.
         require(carrier and stage != 'Completed' and (admin or mine and stage != 'On the way'), 'Access denied')
         del order['rider'], order['code']
+        if admin:
+            order.get('tries', {}).pop(carrier, None)
     elif 'rating' in body:
         require(owner == row[0] and stage == 'Completed' and type(body['rating']) is int
                 and 1 <= body['rating'] <= 5, 'Rating unavailable')
@@ -232,8 +237,15 @@ def handle(db, route, key, body):
         if carrier:
             carrying = body['status'] in ('On the way', 'Completed')
             require(mine == carrying, 'Only the assigned rider can do this' if carrying else 'Only the shop can do this')
-            # shortcut: wrong codes are not counted, add an attempt limit before a public pilot
-            require(body['status'] != 'On the way' or body.get('code') == order['code'], 'Check the pickup code')
+            if body['status'] == 'On the way':
+                # Counted per rider and kept after a release, so accepting again gives no new tries.
+                tries = order.setdefault('tries', {})
+                require(tries.get(rider, 0) < TRIES, 'Too many wrong codes. Hand this order back.')
+                if body.get('code') != order['code']:
+                    tries[rider] = tries.get(rider, 0) + 1
+                    db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), body['id']))
+                    db.commit()  # The error below would undo the count.
+                    raise ValueError('Check the pickup code')
         order['status'] = body['status']
     db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(order), body["id"]))
     return view(db, order, role)

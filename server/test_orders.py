@@ -177,6 +177,36 @@ class Orders(unittest.TestCase):
             with self.subTest(place=place), self.assertRaises(ValueError):
                 self.call('shift', dict(online=True, **place), on)
 
+    def test_rider_code_limit(self):
+        first, second, oid = self.rider(), self.rider(), self.cooking()
+        self.call('update', dict(id=oid, status='Ready'), self.seller)
+
+        def collect(key, right=False):
+            code = self.call('orders', user=self.seller)[0]['code'] if right else 'wrong'
+            try:
+                return self.call('update', dict(id=oid, status='On the way', code=code), key)['status']
+            except ValueError as e:
+                return str(e)
+        self.call('accept', dict(id=oid), first)
+        with ThreadPoolExecutor(4) as pool:
+            said = list(pool.map(lambda _: collect(first), range(8)))
+        self.assertEqual(said.count('Check the pickup code'), api.TRIES)
+        self.assertIn('Too many', collect(first, right=True))
+        self.assertNotIn('tries', self.call('orders', user=first)[0])
+        # Handing the order back gives no new tries, but another rider can take it.
+        self.call('release', dict(id=oid), first)
+        self.assertEqual(self.call('offers', user=first), [])
+        with self.assertRaisesRegex(ValueError, 'no longer'):
+            self.call('accept', dict(id=oid), first)
+        self.call('accept', dict(id=oid), second)
+        for _ in range(api.TRIES):
+            collect(second)
+        # An admin removing the rider clears that rider's count only.
+        self.call('release', dict(id=oid), api.ADMIN)
+        self.assertEqual(self.call('offers', user=first), [])
+        self.call('accept', dict(id=oid), second)
+        self.assertEqual(collect(second, right=True), 'On the way')
+
     def test_rider_key_replaced(self):
         made = self.call('rider', dict(name='Aina'), api.ADMIN)
         fresh = self.call('rider', dict(rider=made['rider']), api.ADMIN)['token']

@@ -46,7 +46,7 @@ An admin selects **Add a rider** on the staff desk to get a rider key. The servi
 | `POST /update` | `On the way`, with the shop's pickup `code`, then `Completed` |
 | `POST /release` | Hand an order back before pickup. An admin can do this at any time |
 
-Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code, and the customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
+Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code. After five wrong codes a rider can no longer collect that order and must hand it back for someone else. An admin can give them a fresh start with **Remove rider**, which puts the order back on offer. The customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
 
 ## Live updates
 
