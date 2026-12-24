@@ -12,7 +12,11 @@ import java.util.UUID
 
 @Serializable data class Bag(val id:String=UUID.randomUUID().toString(),val shop:String="",val name:String="",
     val phone:String="",val address:String="",val note:String="",val promo:String="",val total:Int=0,
-    val qty:Map<String,Int> = emptyMap(),val pickup:Boolean=false)
+    /** How many of each line. A line is a dish, or a customised one described in picks. */
+    val qty:Map<String,Int> = emptyMap(),val picks:Map<String,Pick> = emptyMap(),val pickup:Boolean=false)
+class Line(val key:String,val pick:Pick,val dish:Dish,val n:Int,val unit:Int)
+/** The dish open on the sheet, and the bag line being changed, if any. */
+data class Choosing(val shop:String,val dish:String,val line:String?=null)
 @Serializable data class Local(val token:String=UUID.randomUUID().toString(),val bag:Bag=Bag(),val pending:Bag?=null,
     val saved:Set<String> = emptySet(),val orders:List<Order> = emptyList())
 
@@ -37,9 +41,13 @@ class Store(app:Application):AndroidViewModel(app) {
         get()=local.bag
         set(value)=save(local.copy(bag=value))
     val shop get()=shops.find { it.id==bag.shop }
-    val lines get()=shop?.items.orEmpty().filter { it.id in bag.qty }
+    val lines get()=shop?.items.orEmpty().flatMap { d->
+        bag.qty.keys.map { it to (bag.picks[it]?:Pick(it)) }.filter { it.second.dish==d.id }.sortedBy { it.first }
+            .mapNotNull { (key,p)-> d.unit(p)?.let { Line(key,p,d,bag.qty.getValue(key),it) } }
+    }
+    var choosing by mutableStateOf<Choosing?>(null)
     val count get()=bag.qty.values.sum()
-    val subtotal get()=lines.sumOf { it.price*(bag.qty[it.id]?:0) }
+    val subtotal get()=lines.sumOf { it.unit*it.n }
     val fee get()=if(bag.pickup) 0 else shop?.fee?:0
     val discount get()=if(bag.promo=="FEAST5" && subtotal>=2500) 500 else 0
     val total get()=subtotal+fee-discount
@@ -51,32 +59,40 @@ class Store(app:Application):AndroidViewModel(app) {
         save(local.copy(saved=if(id in local.saved) local.saved-id else local.saved+id))
     }
     fun go(n:Int){
+        choosing=null
         selected=null
         tracking=null
         page=n
     }
-    fun change(s:Shop,i:Dish,d:Int){
+    fun change(s:Shop,p:Pick,d:Int){
         if(local.pending!=null) return go(2)
         if(count>0 && bag.shop!=s.id){
             error="Your bag is from another restaurant. Clear it first or finish checkout."
             return
         }
-        val n=((bag.qty[i.id]?:0)+d).coerceAtMost(20)
-        bag=bag.copy(shop=s.id,qty=if(n<=0) bag.qty-i.id else bag.qty+(i.id to n))
+        val n=((bag.qty[p.key]?:0)+d).coerceAtMost(20)
+        bag=if(n<=0) bag.copy(qty=bag.qty-p.key,picks=bag.picks-p.key)
+            else bag.copy(shop=s.id,qty=bag.qty+(p.key to n),picks=if(p.key==p.dish) bag.picks else bag.picks+(p.key to p))
+    }
+    /** Changes a line's choices. It joins a line that already has the same ones. */
+    fun edit(s:Shop,line:String,p:Pick,n:Int){
+        if(local.pending!=null) return go(2)
+        bag=bag.copy(qty=bag.qty-line,picks=bag.picks-line)
+        change(s,p,n)
     }
     fun replace(o:Order?=null){
-        if(local.pending==null) bag=Bag(shop=o?.shop?:"",qty=o?.qty.orEmpty(),pickup=bag.pickup,
+        if(local.pending==null) bag=Bag(shop=o?.shop?:"",qty=o?.qty.orEmpty(),picks=o?.picks.orEmpty(),pickup=bag.pickup,
             name=bag.name,phone=bag.phone,address=bag.address,promo=if(o==null) "" else bag.promo)
         prune()
         go(2)
     }
-    /** Takes out dishes the shop no longer sells, which the bag could not show or remove. */
+    /** Takes out dishes and choices the shop no longer sells, which the bag could not show or remove. */
     private fun prune(){
         if(local.pending!=null) return
-        val left=bag.qty.filterKeys { id-> shop?.items.orEmpty().any { it.id==id } }
+        val left=lines.map { it.key }.toSet()
         if(left.size==bag.qty.size) return
-        bag=bag.copy(qty=left)
-        error="A dish is no longer on the menu, so it isn’t in your bag."
+        bag=bag.copy(qty=bag.qty.filterKeys { it in left },picks=bag.picks.filterKeys { it in left })
+        error="The menu changed, so something is no longer in your bag."
     }
     /** Keeps orders live while the app is on screen. */
     suspend fun watch(){

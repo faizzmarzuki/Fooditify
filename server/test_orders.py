@@ -134,6 +134,40 @@ class Orders(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call('menu', dict(shop='burger', item=dish['id'], sold=True), self.seller)
 
+    def test_options(self):
+        menu = dict(shop='burger', item='burger', sizes=[dict(name=' Single ', price=0), dict(name='Double', price=600)],
+                    extras=[dict(name='Cheese', price=200), dict(name='Egg', price=150)])
+        for bad in (dict(sizes=menu['sizes'][:1]), dict(sizes=[dict(name='A', price=0), dict(name='a', price=1)]),
+                    dict(extras=[dict(name='', price=0)]), dict(extras=[dict(name='Egg', price=-1)]),
+                    dict(extras=[dict(name='Egg', price=True)]), dict(extras=[dict(name=str(n), price=0) for n in range(21)])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.call('menu', dict(menu, **bad), self.seller)
+        with self.assertRaises(ValueError):
+            self.call('menu', menu, self.user)
+        self.call('menu', menu, self.seller)
+        self.call('menu', dict(shop='burger', item='burger', sold=False), self.seller)  # Leaves the choices alone.
+
+        note = 'no onion), 9 × Sea salt fries'
+        picks = {'a': dict(dish='burger', size='Double', extras=['Egg', 'Cheese'], note=note),
+                 'b': dict(dish='burger', size='Single')}
+        order = dict(self.order, qty=dict(fries=1, a=2, b=1), picks=picks, pickup=True, promo='',
+                     total=2 * (1890 + 600 + 350) + 1890 + 650)
+        for bad in (dict(total=order['total'] - 1), dict(qty=dict(burger=1), picks={}), dict(picks=dict(picks, c={'dish': 'burger'})),
+                    dict(picks=dict(picks, b=dict(dish='burger', size='Huge'))), dict(picks=dict(picks, b=dict(dish='pizza'))),
+                    dict(picks=dict(picks, a=dict(picks['a'], extras=['Egg', 'Egg']))),
+                    dict(picks=dict(picks, a=dict(picks['a'], extras=['Gold']))),
+                    dict(picks=dict(picks, a=dict(picks['a'], note='x' * 141)))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.call('orders', dict(order, **bad))
+        self.assertEqual(self.call('orders'), [])
+        placed = self.call('orders', order)
+        self.assertEqual(placed['summary'], '2 × Double cheddar stack (Double, Cheese, Egg), '
+                         '1 × Double cheddar stack (Single), 1 × Sea salt fries')
+        ticket = self.call('orders', user=self.seller)[0]['lines']
+        self.assertEqual((len(ticket), ticket[0]['note']), (3, note))
+        self.assertEqual(self.call('orders', order)['id'], placed['id'])  # A retry.
+        self.assertNotIn(note, str(api.view(None, dict(placed, status='Ready'), 'rider')))
+
     def test_shop_answers(self):
         self.call('orders', self.order)
         accept = dict(id=self.order['id'], status='Preparing', mins=15)

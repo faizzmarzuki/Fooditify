@@ -190,6 +190,7 @@ private struct Menu: View {
         let dishes = m.shop?.items ?? []
         Group {
             if m.draft != nil { NewDish(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
+            else if let o = m.options, let d = dishes.first(where:{ $0.id == o.dish }) { Choices(m:m,d:d).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else {
                 ScrollViewReader { page in
                     ScrollView {
@@ -206,7 +207,7 @@ private struct Menu: View {
                 }.transition(.opacity)
             }
         }
-        .animation(.easeOut(duration:0.2),value:m.draft != nil)
+        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil)
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:dishes.map(\.id))
         .task(id:m.saved) {
             guard m.saved != nil, (try? await Task.sleep(for:.seconds(2.5))) != nil else { return }
@@ -229,6 +230,7 @@ private struct Item: View {
                 VStack(alignment:.leading,spacing:3) {
                     Text(d.name).font(.title3.bold())
                     Text(rm(d.price))
+                    if d.custom { Text([some(d.sizes,"size"),some(d.extras,"extra")].compactMap { $0 }.joined(separator:" · ")).foregroundStyle(Color.muted) }
                 }
             }.opacity(sold ? 0.45 : 1)
             Toggle(isOn:.init(get:{ !sold },set:{ m.sold(d,!$0) })) {
@@ -236,7 +238,10 @@ private struct Item: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
             }.toggleStyle(.switch).tint(Color.pandan).frame(minHeight:48).disabled(m.busy)
             HStack(spacing:12) {
-                Quiet(label:"Change price") { edit = true }.fixedSize()
+                Quiet(label:"Change price") { edit = true }
+                Quiet(label:"Sizes & extras") { m.options = Options(d) }
+            }
+            HStack(spacing:12) {
                 Button { ask = true } label: { Text("Remove").foregroundStyle(Color.sambal).frame(minHeight:48).contentShape(Rectangle()) }.disabled(m.busy)
                 if m.saved == d.id { Text("✓ Saved").bold().foregroundStyle(Color.pandan).transition(calm ? .opacity : .scale.combined(with:.opacity)) }
             }
@@ -249,6 +254,52 @@ private struct Item: View {
             Button("Remove",role:.destructive) { m.remove(d) }
             Button("Keep it",role:.cancel) {}
         } message: { Text("It leaves your menu for good, with its photo. Orders you already have keep it. If it’s only run out, mark it sold out.") }
+    }
+}
+private func some(_ list: [Choice]?,_ word: String) -> String? {
+    guard let n = list?.count, n > 0 else { return nil }
+    return "\(n) \(word)"+(n == 1 ? "" : "s")
+}
+private struct Choices: View {
+    @ObservedObject var m: Store
+    let d: Dish
+    /// Reads and writes the open form, which is gone once it is saved.
+    private func rows(_ key: WritableKeyPath<Options,[Options.Row]>) -> Binding<[Options.Row]> {
+        .init(get:{ m.options?[keyPath:key] ?? [] },set:{ m.options?[keyPath:key] = $0 })
+    }
+    var body: some View {
+        Page {
+            Title(title:d.name,detail:"The dish is \(rm(d.price)). Each size or extra can add to that.")
+            list("Sizes","Customers must pick one","Add a size",rows(\.sizes),6,true)
+            list("Extras","Customers can pick any","Add an extra",rows(\.extras),20,false)
+        } controls: {
+            let all = (m.options?.sizes ?? []) + (m.options?.extras ?? [])
+            Big(label:m.busy ? "Saving…" : "Save",enabled:!m.busy && !all.contains { $0.choice.name.trimmingCharacters(in:.whitespaces).isEmpty }) {
+                if let o = m.options { m.options(o) }
+            }
+            Quiet(label:"Cancel") { m.options = nil }
+        }
+    }
+    @ViewBuilder private func list(_ title: String,_ rule: String,_ more: String,_ rows: Binding<[Options.Row]>,_ most: Int,_ size: Bool) -> some View {
+        VStack(alignment:.leading,spacing:2) {
+            Text(title).font(.title2.bold())
+            Text(rule).foregroundStyle(Color.muted)
+        }.accessibilityElement(children:.combine).accessibilityAddTraits(.isHeader)
+        ForEach(rows) { $row in
+            VStack(alignment:.leading,spacing:10) {
+                TextField("Name",text:$row.choice.name).modifier(Entry())
+                Text("Adds, for example 250 for RM 2.50").font(.subheadline).foregroundStyle(Color.muted)
+                Sen(label:"Adds to the price",sen:$row.choice.price)
+                HStack {
+                    Text(size ? "Customers pay "+rm(d.price+row.choice.price) : row.choice.price == 0 ? "Free" : "").foregroundStyle(Color.muted)
+                    Spacer()
+                    Button { rows.wrappedValue.removeAll { $0.id == row.id } } label: {
+                        Text("Remove").foregroundStyle(Color.sambal).frame(minHeight:48).contentShape(Rectangle())
+                    }
+                }
+            }.panel()
+        }
+        if rows.wrappedValue.count < most { Quiet(label:more) { rows.wrappedValue.append(.init()) } }
     }
 }
 private struct NewDish: View {
@@ -401,7 +452,20 @@ private struct Slip<S: View, V: View>: View {
                 Spacer(minLength:0)
                 side
             }
-            ForEach(t.summary.split(separator:#/, (?=\d+ × )/#),id:\.self) { Text($0).font(.title3.weight(.semibold)) }
+            if let lines = t.lines {
+                ForEach(Array(lines.enumerated()),id:\.offset) { _,l in
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("\(l.qty) × \(l.name)").font(.title3.weight(.semibold))
+                        Group {
+                            ForEach(l.chosen,id:\.self) { Text("+ "+$0) }
+                            if !l.note.isEmpty { Text("“\(l.note)”").bold().foregroundStyle(Color.sambal) }
+                        }.font(.body).padding(.leading,28)
+                    }
+                }
+            } else {
+                // Orders from before sizes and extras have no lines.
+                ForEach(t.summary.split(separator:#/, (?=\d+ × )/#),id:\.self) { Text($0).font(.title3.weight(.semibold)) }
+            }
             if !t.note.isEmpty {
                 Text("Note: "+t.note).bold().padding(12).frame(maxWidth:.infinity,alignment:.leading)
                     .overlay { RoundedRectangle(cornerRadius:20).stroke(Color.sambal,lineWidth:1.5) }

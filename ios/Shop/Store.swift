@@ -8,11 +8,22 @@ struct Ticket: Codable, Identifiable, Equatable {
     let total: Int
     let pickup: Bool
     let name, phone, address, note: String
+    var lines: [Cook]?
     var riderName: String?, code: String?
     /// The time the shop gave itself, and when that runs out in seconds since 1970.
     var mins: Int?, due: Double?
     var number: String { "#"+id.prefix(8) }
     var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
+}
+
+/// One line of a ticket.
+struct Cook: Codable, Equatable { let qty: Int, name: String, chosen: [String], note: String }
+/// A dish's sizes and extras while they are being changed. Each row keeps its id, so removing one cannot mix up the others.
+struct Options {
+    struct Row: Identifiable { let id = UUID(); var choice = Choice(name:"",price:0) }
+    let dish: String
+    var sizes, extras: [Row]
+    init(_ d: Dish) { dish = d.id; sizes = (d.sizes ?? []).map { Row(choice:$0) }; extras = (d.extras ?? []).map { Row(choice:$0) } }
 }
 
 /// A dish being written. The id stays the same until it is saved, so trying again cannot add it twice.
@@ -36,6 +47,7 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
     @Published var saved: String?
     /// Kept here so an order can be answered halfway through writing a dish.
     @Published var draft: Draft?
+    @Published var options: Options?
     private let seed: [Shop]
     private let box: UserDefaults
     private var revision = 0
@@ -75,7 +87,7 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
     }
     func signOut(_ why: String? = nil) {
         revision += 1
-        key = ""; draft = nil; tickets = []; loaded = false; seen = ""; offline = false
+        key = ""; draft = nil; options = nil; tickets = []; loaded = false; seen = ""; offline = false
         box.removeObject(forKey:"shop")
         error = why
     }
@@ -84,6 +96,10 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
     }
     func price(_ d: Dish,_ sen: Int) { change(d.id,["item":d.id,"price":sen]) }
     func sold(_ d: Dish,_ on: Bool) { change(d.id,["item":d.id,"sold":on]) }
+    func options(_ o: Options) {
+        let plain = { (rows: [Options.Row]) in rows.map { ["name":$0.choice.name,"price":$0.choice.price] as [String:Any] } }
+        change(o.dish,["item":o.dish,"sizes":plain(o.sizes),"extras":plain(o.extras)])
+    }
     func remove(_ d: Dish) { change(nil,["remove":d.id]) }
     func add(_ d: Draft) {
         change(d.id,["add":["id":d.id,"name":d.name,"detail":d.detail,"price":d.sen,"photo":d.photo?.base64EncodedString() ?? ""]])
@@ -94,6 +110,7 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
             shop = try await api.request("menu",body(fields.merging(["shop":shop?.id ?? ""]) { $1 }))
             saved = done
             if draft?.id == done { draft = nil }
+            if options?.dish == done { options = nil }
         }
     }
     func choose(_ photo: Data?) async {

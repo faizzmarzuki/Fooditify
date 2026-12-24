@@ -178,6 +178,9 @@ private val names=listOf("New","Cooking","Ready")
     val draft=m.draft
     if(draft!=null) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ NewDish(m,draft) } }
     val dishes=m.shop?.items.orEmpty()
+    m.options?.let { o-> dishes.find { it.id==o.dish }?.let { d->
+        return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Choices(m,d,o) } }
+    } }
     val list=rememberLazyGridState()
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
@@ -204,6 +207,8 @@ private val names=listOf("New","Cooking","Ready")
             Column {
                 Text(d.name,fontSize=19.sp,fontWeight=FontWeight.Bold)
                 Text(rm(d.price),fontSize=17.sp)
+                if(d.custom) Text(listOf(d.sizes.size to "size",d.extras.size to "extra").filter { it.first>0 }
+                    .joinToString(" · "){ (n,w)-> "$n $w"+if(n==1) "" else "s" },color=palette.muted)
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(!d.sold,enabled=!m.busy,role=Role.Switch){ m.sold(d,!it) },
@@ -213,6 +218,7 @@ private val names=listOf("New","Cooking","Ready")
         }
         FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Quiet("Change price"){ edit=true }
+            Quiet("Sizes & extras"){ m.options=Options(d.id,d.sizes,d.extras) }
             TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
             AnimatedVisibility(m.saved==d.id,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
                 Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
@@ -245,6 +251,32 @@ private val names=listOf("New","Cooking","Ready")
         Entry("Description (optional)",d.detail,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(detail=it.take(200)) }
         Sen("Price, for example 1250 for RM 12.50",d.sen){ m.draft=d.copy(sen=it) }
     }
+}
+@Composable private fun Choices(m:Store,d:Dish,o:Options){
+    BackHandler { m.options=null }
+    Page({
+        Big(if(m.busy) "Saving…" else "Save",!m.busy && (o.sizes+o.extras).none { it.name.isBlank() }){ m.options(o) }
+        Quiet("Cancel",Modifier.fillMaxWidth()){ m.options=null }
+    }){
+        Title(d.name,"The dish is ${rm(d.price)}. Each size or extra can add to that.")
+        ChoiceList("Sizes","Customers must pick one","Add a size",o.sizes,6,d.price){ m.options=o.copy(sizes=it) }
+        ChoiceList("Extras","Customers can pick any","Add an extra",o.extras,20,null){ m.options=o.copy(extras=it) }
+    }
+}
+@Composable private fun ChoiceList(title:String,rule:String,more:String,list:List<Choice>,most:Int,base:Int?,change:(List<Choice>)->Unit){
+    Column(Modifier.semantics(mergeDescendants=true){heading()}){ Text(title,fontSize=22.sp,fontWeight=FontWeight.ExtraBold);Text(rule,color=palette.muted) }
+    list.forEachIndexed { n,c->
+        fun set(new:Choice)=change(list.toMutableList().also { it[n]=new })
+        Panel {
+            Entry("Name",c.name,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ set(c.copy(name=it.take(40))) }
+            Sen("Adds, for example 250 for RM 2.50",c.price){ set(c.copy(price=it)) }
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(if(base!=null) "Customers pay "+rm(base+c.price) else if(c.price==0) "Free" else "",Modifier.weight(1f),color=palette.muted)
+                TextButton({change(list.filterIndexed { k,_-> k!=n })},Modifier.heightIn(min=48.dp)){Text("Remove",color=palette.sambal,fontSize=16.sp)}
+            }
+        }
+    }
+    if(list.size<most) Quiet(more,Modifier.fillMaxWidth()){ change(list+Choice("",0)) }
 }
 /** Digits fill in from the right, as on a card machine, so there is no decimal point to get wrong. */
 @Composable private fun Sen(label:String,sen:Int,modifier:Modifier=Modifier,change:(Int)->Unit){
@@ -308,7 +340,13 @@ private val names=listOf("New","Cooking","Ready")
             }
             side()
         }
-        t.summary.split(Regex(", (?=\\d+ × )")).forEach { Text(it,fontSize=20.sp,fontWeight=FontWeight.SemiBold) }
+        // Orders from before sizes and extras have no lines.
+        if(t.lines.isEmpty()) t.summary.split(Regex(", (?=\\d+ × )")).forEach { Text(it,fontSize=20.sp,fontWeight=FontWeight.SemiBold) }
+        t.lines.forEach { l-> Column {
+            Text("${l.qty} × ${l.name}",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+            l.chosen.forEach { Text("+ $it",Modifier.padding(start=28.dp),fontSize=18.sp) }
+            if(l.note!="") Text("“${l.note}”",Modifier.padding(start=28.dp),fontSize=18.sp,color=palette.sambal,fontWeight=FontWeight.Bold)
+        } }
         if(t.note!="") Text("Note: "+t.note,Modifier.fillMaxWidth().border(1.5.dp,palette.sambal,Round).padding(12.dp),fontWeight=FontWeight.Bold)
         content()
     }

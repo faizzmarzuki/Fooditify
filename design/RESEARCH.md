@@ -24,6 +24,7 @@ Not covered: ShopeeFood (no screenshots found), and no Malaysian users were inte
 | 54% would likely stop at an unexpected fee, 37% at a delivery fee | Fee in small text under the area | Fee beside the time on every card, free in green, and included in the bag bar |
 | Uber Eats, DoorDash: white pages, photo cards without boxes, a round + on the photo | Cream boxes, with buttons in a row below | Flat cards and rows, with + on the photo that opens into − 1 + |
 | 55% ordered within 15 minutes of deciding. Timing was shown without enough detail | Order button at the end of a long page, no time | Delivery or pickup first, then the arrival time. **Place order** and the total always in sight |
+| Half of people chose add-ons and a third customised. Choices should show their price, say if they are required, avoid subpages, and be editable in the bag | No choices | One sheet with sizes, extras and a note. The total is on the button, and each bag line has **Change** |
 | Order histories were too sparse to recognise an order | Android listed text only | Shop photo on each order, as on iOS |
 
 Kept: mango, the illustrations and the animations. Every app studied has its own colour and uses it sparingly on white.
@@ -31,5 +32,4 @@ Kept: mango, the illustrations and the animations. Every app studied has its own
 ## Supported, but not built
 
 - **Halal and vegetarian filters.** 6 in 10 Southeast Asians in Grab's survey have a dietary need. Each shop has to supply this, and halal needs a certificate check, so it cannot be guessed from a menu.
-- **Dish options and add-ons.** Half of people add something and a third customise. The server has no options yet. They belong on one sheet, with prices shown, and must stay editable in the bag.
 - **Review counts.** Uber Eats, foodpanda and DoorDash show how many ratings a score has. Foodify's sample scores have no count.

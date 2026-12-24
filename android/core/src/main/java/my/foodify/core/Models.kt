@@ -2,11 +2,31 @@ package my.foodify.core
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false)
+@Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false,
+    val sizes:List<Choice> = emptyList(),val extras:List<Choice> = emptyList()){
+    val custom get()=sizes.isNotEmpty() || extras.isNotEmpty()
+    /** The least it can cost. */
+    val from get()=price+(sizes.minOfOrNull { it.price }?:0)
+    /** The price of one as picked, or null when the menu no longer offers that. */
+    fun unit(p:Pick):Int?{
+        if(sizes.isEmpty()!=(p.size=="")) return null
+        val size=if(p.size=="") 0 else sizes.find { it.name==p.size }?.price?:return null
+        return price+size+p.extras.sumOf { x-> extras.find { it.name==x }?.price?:return null }
+    }
+}
+/** A size or an extra. Its price is added to the dish's own. */
+@Serializable data class Choice(val name:String,val price:Int)
+/** A dish as the customer wants it. */
+@Serializable data class Pick(val dish:String,val size:String="",val extras:List<String> = emptyList(),val note:String=""){
+    /** The same choices share one line in the bag. A dish as it comes is just its id. */
+    val key get()=if(size=="" && extras.isEmpty() && note=="") dish
+        else listOf(dish,size,extras.sorted().joinToString("\u001f"),note).joinToString("\u001e")
+    val chosen get()=listOf(size).filter { it!="" }+extras
+}
 @Serializable data class Shop(val id:String,val name:String,val category:String,val area:String,val rating:String,
     val mins:Int,val fee:Int,val items:List<Dish>,val closed:Boolean=false)
 @Serializable data class Order(val id:String,val shop:String,val status:String,val summary:String,val created:String,
-    val qty:Map<String,Int>,val total:Int,val rating:Int,val pickup:Boolean,
+    val qty:Map<String,Int>,val total:Int,val rating:Int,val pickup:Boolean,val picks:Map<String,Pick> = emptyMap(),
     val riderName:String?=null,
     /** When the shop expects it to be ready, in seconds since 1970, or why the shop declined it. */
     val due:Long?=null,val reason:String?=null,

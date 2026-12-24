@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,ExperimentalSharedTransitionApi::class,ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,ExperimentalSharedTransitionApi::class,ExperimentalLayoutApi::class,androidx.compose.material3.ExperimentalMaterial3Api::class)
 package my.foodify.app
 
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -87,34 +88,101 @@ class MainActivity:ComponentActivity(){
 }
 private fun delivery(fee:Int)=if(fee==0) "Free delivery" else rm(fee)+" delivery"
 private val Shop.wait get()="$mins–${mins+10} min"
-@Composable private fun DishRow(m:Store,s:Shop,i:Dish){
+/** A dish on the menu, or one line of the bag. */
+@Composable private fun DishRow(m:Store,s:Shop,i:Dish,line:Line?=null){
     val out=s.closed || i.sold
-    Row(Modifier.fillMaxWidth().padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel=if(line==null) "Choose" else "Change"){ m.choosing=Choosing(s.id,i.id,line?.key) }
+        .padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(i.name,fontSize=17.sp,fontWeight=FontWeight.Bold)
-            Text(rm(i.price))
-            Text(i.detail,fontSize=14.sp,lineHeight=19.sp,color=palette.muted)
+            Text(if(line!=null) rm(line.unit) else if(i.sizes.isEmpty()) rm(i.price) else "From "+rm(i.from))
+            if(line==null) Text(i.detail,fontSize=14.sp,lineHeight=19.sp,color=palette.muted)
+            else {
+                line.pick.chosen.forEach { Text(it,fontSize=14.sp,color=palette.muted) }
+                if(line.pick.note!="") Text("“${line.pick.note}”",fontSize=14.sp,color=palette.muted)
+                if(!out) Text("Change",fontSize=14.sp,fontWeight=FontWeight.Bold,textDecoration=TextDecoration.Underline)
+            }
             if(out) Text("Unavailable",color=palette.sambal,fontWeight=FontWeight.Bold)
         }
         Box(Modifier.size(120.dp)){
             Photo(i.id,Modifier.fillMaxSize().clip(Round).alpha(if(out) .45f else 1f))
-            Stepper(m,s,i,out,Modifier.align(Alignment.BottomEnd).padding(4.dp))
+            // On the menu one dish can be several lines, which only the bag can tell apart.
+            val mine=if(line!=null) listOf(line) else if(m.bag.shop==s.id) m.lines.filter { it.dish.id==i.id } else emptyList()
+            val pick=line?.pick?:Pick(i.id)
+            Stepper(i.name,mine.sumOf { it.n },Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                less=if(mine.singleOrNull()?.key==pick.key) {{ m.change(s,pick,-1) }} else null,
+                more=if(out) null else if(line==null && i.custom) {{ m.choosing=Choosing(s.id,i.id) }} else {{ m.change(s,pick,1) }})
         }
     }
 }
 /** A round + on the photo, which opens into − 1 + once the dish is in the bag. */
-@Composable private fun Stepper(m:Store,s:Shop,i:Dish,out:Boolean,modifier:Modifier){
-    val n=m.bag.qty[i.id]?:0
-    if(out && n==0) return
+@Composable private fun Stepper(name:String,n:Int,modifier:Modifier,less:(()->Unit)?,more:(()->Unit)?){
+    if(more==null && n==0) return
     Surface(modifier,CircleShape,palette.surface,palette.ink,shadowElevation=3.dp){
         Row(Modifier.animateContentSize(Motion.snap()),verticalAlignment=Alignment.CenterVertically){
             if(n>0){
-                IconButton({m.change(s,i,-1)},Modifier.size(44.dp)){Text("−",Modifier.semantics { contentDescription="Remove one ${i.name}" },fontSize=22.sp)}
+                if(less!=null) IconButton(less,Modifier.size(44.dp)){Text("−",Modifier.semantics { contentDescription="Remove one $name" },fontSize=22.sp)}
                 // Sized to its space, which large text would overflow.
-                Rolling("$n",Modifier.widthIn(min=22.dp).wrapContentWidth(),FontWeight.Bold,with(LocalDensity.current){16.dp.toSp()})
+                Rolling("$n",Modifier.padding(start=if(less==null) 14.dp else 0.dp).widthIn(min=22.dp).wrapContentWidth(),FontWeight.Bold,with(LocalDensity.current){16.dp.toSp()})
             }
-            if(!out) IconButton({m.change(s,i,1)},Modifier.size(44.dp),enabled=n<20){Icon(Icons.Default.Add,"Add one ${i.name}")}
+            if(more!=null) IconButton(more,Modifier.size(44.dp),enabled=n<20){Icon(Icons.Default.Add,"Add one $name")}
         }
+    }
+}
+/** Size, extras, a note and how many, all on one sheet with the price in sight. */
+@Composable private fun DishSheet(m:Store,c:Choosing,s:Shop,i:Dish){
+    val old=m.lines.find { it.key==c.line }
+    var size by rememberSaveable { mutableStateOf(old?.pick?.size.orEmpty()) }
+    var extras by rememberSaveable { mutableStateOf(old?.pick?.extras.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(old?.pick?.note.orEmpty()) }
+    var n by rememberSaveable { mutableIntStateOf(old?.n?:1) }
+    // The menu can change while the sheet is open.
+    val pick=Pick(i.id,size,i.extras.map { it.name }.filter { it in extras },note.trim())
+    val unit=i.unit(pick)
+    val out=s.closed || i.sold
+    val sheet=rememberBottomSheetState(SheetValue.Hidden,setOf(SheetValue.Hidden,SheetValue.Expanded))
+    val scope=rememberCoroutineScope()
+    ModalBottomSheet({m.choosing=null},sheetState=sheet,containerColor=palette.surface,contentColor=palette.ink){
+        Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Photo(i.id,Modifier.fillMaxWidth().height(180.dp).clip(Round))
+            Heading(i.name)
+            if(i.detail!="") Text(i.detail,color=palette.muted)
+            if(i.sizes.isNotEmpty()){
+                Group("Size","Required")
+                i.sizes.forEach { o-> Option(o.name,rm(i.price+o.price),Modifier.selectable(size==o.name,role=Role.RadioButton){size=o.name}){ RadioButton(size==o.name,null) } }
+            }
+            if(i.extras.isNotEmpty()){
+                Group("Extras","Optional")
+                i.extras.forEach { o->
+                    val on=o.name in extras
+                    Option(o.name,if(o.price==0) "Free" else "+"+rm(o.price),Modifier.toggleable(on,role=Role.Checkbox){ extras=if(it) extras+o.name else extras-o.name }){
+                        Checkbox(on,null,colors=CheckboxDefaults.colors(checkmarkColor=OnMango))
+                    }
+                }
+            }
+            Group("Note for the kitchen","Optional")
+            Field("For example, no onions",note){note=it.take(140)}
+        }
+        Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Stepper(i.name,n,Modifier,{ if(n>1) n-- },{ if(n<20) n++ })
+            Button({
+                if(old!=null) m.edit(s,old.key,pick,n) else m.change(s,pick,n)
+                scope.launch { sheet.hide() }.invokeOnCompletion { m.choosing=null }
+            },Modifier.weight(1f).heightIn(min=56.dp),enabled=unit!=null && !out){
+                Text(if(out) "Unavailable" else if(unit==null) "Choose a size" else (if(old==null) "Add" else "Update")+" · "+rm(unit*n),fontWeight=FontWeight.Bold)
+            }
+        }
+    }
+}
+@Composable private fun Group(name:String,need:String){
+    Row(Modifier.fillMaxWidth().padding(top=10.dp).semantics(mergeDescendants=true){heading()},verticalAlignment=Alignment.CenterVertically){
+        Text(name,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Bold)
+        Text(need,fontSize=13.sp,color=palette.muted)
+    }
+}
+@Composable private fun Option(name:String,price:String,tap:Modifier,mark:@Composable ()->Unit){
+    Row(Modifier.fillMaxWidth().then(tap).heightIn(min=50.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        mark();Text(name,Modifier.weight(1f));Text(price)
     }
 }
 /** Something the customer finished before, ready to go back in the bag. */
@@ -214,7 +282,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
             }
             Text(if(m.bag.pickup) "Collect at "+s.area else "Arrives in about "+s.wait,fontWeight=FontWeight.Bold)
             Column {
-                m.lines.forEachIndexed { n,i-> if(n>0) HorizontalDivider(); DishRow(m,s,i) }
+                m.lines.forEachIndexed { n,l-> if(n>0) HorizontalDivider(); DishRow(m,s,l.dish,l) }
             }
             TextButton({m.selected=s.id}){Text("＋ Add more",color=palette.ink)}
             Contact(m)
@@ -292,6 +360,11 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     if(confirm) AlertDialog({confirm=false},title={Text(if(reorder==null) "Clear bag?" else "Replace current bag?")},
         confirmButton={TextButton({m.replace(reorder);confirm=false}){Text("Confirm",color=palette.ink)}},
         dismissButton={TextButton({confirm=false}){Text("Keep bag",color=palette.ink)}})
+    m.choosing?.let { c-> key(c){
+        val s=m.shops.find { it.id==c.shop }
+        val i=s?.items?.find { it.id==c.dish }
+        if(s!=null && i!=null) DishSheet(m,c,s,i)
+    } }
     Scaffold(Modifier.imePadding(),bottomBar={
         // Typing needs the room.
         if(!WindowInsets.isImeVisible) Column {
@@ -314,7 +387,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
             // The total and the button stay in sight for the whole page.
             m.shop?.let { s-> if(m.page==2 && selected==null && m.count>0 && m.local.pending==null)
                 Button({m.send()},Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=8.dp).heightIn(min=56.dp),
-                    enabled=!m.busy && !s.closed && m.lines.none { it.sold }){
+                    enabled=!m.busy && !s.closed && m.lines.none { it.dish.sold }){
                     Text("Place order",Modifier.weight(1f),fontWeight=FontWeight.Bold)
                     Rolling(rm(m.total),weight=FontWeight.Bold)
                 }

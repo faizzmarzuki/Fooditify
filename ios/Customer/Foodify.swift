@@ -109,7 +109,7 @@ struct Content: View {
                     if m.page == 2 && m.selected == nil && order == nil && count > 0 && m.local.pending == nil, let s = m.shop {
                         Button { Task { await m.send() } } label: {
                             HStack { Text("Place order"); Spacer(); Text(rm(m.total)).monospacedDigit() }.contentTransition(.numericText()).action()
-                        }.buttonStyle(Press()).disabled(m.busy || s.closed == true || m.lines.contains { $0.sold == true })
+                        }.buttonStyle(Press()).disabled(m.busy || s.closed == true || m.lines.contains { $0.dish.sold == true })
                     }
                     HStack(spacing:3) {
                         ForEach(tabs.indices,id:\.self) { n in
@@ -130,6 +130,11 @@ struct Content: View {
         }
         .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
         .sensoryFeedback(trigger:count) { old,new in new > old ? .impact(weight:.light) : nil }
+        .sheet(item:$m.choosing) { c in
+            if let s = m.shops.first(where:{ $0.id == c.shop }), let i = s.items.first(where:{ $0.id == c.dish }) {
+                DishSheet(m:m,s:s,i:i,old:m.lines.first { $0.id == c.line })
+            }
+        }
         .task(id:phase) {
             guard phase == .active else { return }
             await m.watch()
@@ -302,47 +307,41 @@ struct Content: View {
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
         if s.items.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"This restaurant is still setting up its menu.") }
-        dishes(s.items,s)
-    }
-    func dishes(_ items:[Dish],_ s:Shop) -> some View {
         VStack(spacing:0) {
-            ForEach(items) { i in
-                if i.id != items.first?.id { Divider() }
+            ForEach(s.items) { i in
+                if i.id != s.items.first?.id { Divider() }
                 dish(i,s)
             }
         }
     }
-    func dish(_ i:Dish,_ s:Shop) -> some View {
+    /// A dish on the menu, or one line of the bag.
+    func dish(_ i:Dish,_ s:Shop,_ line:Line? = nil) -> some View {
         let out = i.sold == true || s.closed == true
+        // On the menu one dish can be several lines, which only the bag can tell apart.
+        let mine = line.map { [$0] } ?? (m.bag.shop == s.id ? m.lines.filter { $0.dish.id == i.id } : [])
+        let pick = line?.pick ?? Pick(dish:i.id)
+        let choose = { m.choosing = Choosing(shop:s.id,dish:i.id,line:line?.id) }
         return HStack(alignment:.top,spacing:16) {
-            VStack(alignment:.leading,spacing:4) {
-                Text(i.name).font(.headline)
-                Text(rm(i.price))
-                Text(i.detail).foregroundStyle(Color.muted).font(.subheadline)
-                if out { Text("Unavailable").bold().foregroundStyle(Color.sambal) }
-            }.frame(maxWidth:.infinity,alignment:.leading)
+            Button(action:choose) {
+                VStack(alignment:.leading,spacing:4) {
+                    Text(i.name).font(.headline)
+                    Text(line.map { rm($0.unit) } ?? (i.sizes?.isEmpty == false ? "From "+rm(i.from) : rm(i.price)))
+                    if let line {
+                        ForEach(line.pick.chosen,id:\.self) { Text($0).font(.subheadline).foregroundStyle(Color.muted) }
+                        if !line.pick.note.isEmpty { Text("“\(line.pick.note)”").font(.subheadline).foregroundStyle(Color.muted) }
+                        if !out { Text("Change").font(.subheadline.bold()).underline() }
+                    } else { Text(i.detail).foregroundStyle(Color.muted).font(.subheadline) }
+                    if out { Text("Unavailable").bold().foregroundStyle(Color.sambal) }
+                }.multilineTextAlignment(.leading).frame(maxWidth:.infinity,minHeight:120,alignment:.topLeading).contentShape(Rectangle())
+            }
             Photo(id:i.id).frame(width:120,height:120).clipShape(RoundedRectangle(cornerRadius:20)).opacity(out ? 0.45 : 1)
-                .overlay(alignment:.bottomTrailing) { stepper(i,s,out).padding(4) }
-        }.padding(.vertical,14)
-    }
-    /// A round + on the photo, which opens into − 1 + once the dish is in the bag.
-    @ViewBuilder func stepper(_ i:Dish,_ s:Shop,_ out:Bool) -> some View {
-        let n = m.bag.qty[i.id] ?? 0
-        if n > 0 || !out {
-            HStack(spacing:0) {
-                if n > 0 {
-                    step("minus") { m.change(s,i.id,-1) }.accessibilityLabel("Remove one \(i.name)")
-                    // Fixed size: large text would not fit on the photo.
-                    Text("\(n)").font(.system(size:16,weight:.bold)).monospacedDigit().contentTransition(.numericText()).frame(minWidth:22)
+                .onTapGesture(perform:choose)
+                .overlay(alignment:.bottomTrailing) {
+                    Stepper(name:i.name,n:mine.reduce(0) { $0+$1.n },
+                            less:mine.count == 1 && mine[0].id == pick.key ? { withAnimation(glide) { m.change(s,pick,-1) } } : nil,
+                            more:out ? nil : line == nil && i.custom ? choose : { withAnimation(glide) { m.change(s,pick,1) } }).padding(4)
                 }
-                if !out { step("plus") { m.change(s,i.id,1) }.disabled(n >= 20).accessibilityLabel("Add one \(i.name)") }
-            }.background(Color.surface,in:Capsule()).shadow(color:.black.opacity(0.2),radius:3,y:1)
-        }
-    }
-    func step(_ icon:String,_ fn:@escaping ()->Void) -> some View {
-        Button { withAnimation(glide) { fn() } } label: {
-            Image(systemName:icon).font(.system(size:17,weight:.semibold)).frame(width:44,height:44).contentShape(Circle())
-        }
+        }.padding(.vertical,14)
     }
     var contact: some View {
         VStack(spacing:14) {
@@ -368,7 +367,12 @@ struct Content: View {
                 Text("Delivery").tag(false); Text("Pickup").tag(true)
             }.pickerStyle(.segmented)
             Text(m.bag.pickup ? "Collect at "+s.area : "Arrives in about "+wait(s)).font(.headline)
-            dishes(m.lines,s)
+            VStack(spacing:0) {
+                ForEach(m.lines) { l in
+                    if l.id != m.lines.first?.id { Divider() }
+                    dish(l.dish,s,l)
+                }
+            }
             Button("＋ Add more") { withAnimation(glide) { m.selected=s.id } }
             contact
             TextField("Instructions for the kitchen",text:$m.local.bag.note).textFieldStyle(.roundedBorder)

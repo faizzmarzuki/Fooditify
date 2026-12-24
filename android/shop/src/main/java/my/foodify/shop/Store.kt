@@ -16,13 +16,18 @@ import java.io.ByteArrayOutputStream
 @Serializable data class Desk(val admin:Boolean,val shop:String)
 /** An order as the kitchen sees it. */
 @Serializable data class Ticket(val id:String,val status:String,val summary:String,val created:String,val total:Int,val pickup:Boolean,
-    val name:String,val phone:String,val address:String,val note:String,
+    val name:String,val phone:String,val address:String,val note:String,val lines:List<Cook> = emptyList(),
     val riderName:String?=null,val code:String?=null,
     /** The time the shop gave itself, and when that runs out in seconds since 1970. */
     val mins:Int=0,val due:Long?=null){
     val number get()="#"+id.take(8)
     val placed get()=java.time.OffsetDateTime.parse(created).toEpochSecond()
 }
+
+/** One line of a ticket. */
+@Serializable data class Cook(val qty:Int,val name:String,val chosen:List<String> = emptyList(),val note:String="")
+/** A dish's sizes and extras while they are being changed. */
+data class Options(val dish:String,val sizes:List<Choice>,val extras:List<Choice>)
 
 /** A dish being written. The id stays the same until it is saved, so trying again cannot add it twice. */
 class Draft(val id:String,val name:String="",val detail:String="",val sen:Int=0,val photo:ByteArray?=null){
@@ -60,6 +65,7 @@ class Store(app:Application):AndroidViewModel(app) {
     var saved by mutableStateOf<String?>(null)
     /** Kept here so an order can be answered halfway through writing a dish. */
     var draft by mutableStateOf<Draft?>(null)
+    var options by mutableStateOf<Options?>(null)
     private var revision=0
     private var seen=""
 
@@ -80,12 +86,16 @@ class Store(app:Application):AndroidViewModel(app) {
     fun signOut(why:String?=null){
         revision++
         prefs.edit().remove("key").remove("shop").apply()
-        key="";draft=null;tickets=emptyList();loaded=false;seen="";offline=false
+        key="";draft=null;options=null;tickets=emptyList();loaded=false;seen="";offline=false
         error=why
     }
     fun open(on:Boolean)=act { shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);put("closed",!on) }.toString()) }
     fun price(d:Dish,sen:Int)=change(d.id){ put("item",d.id);put("price",sen) }
     fun sold(d:Dish,on:Boolean)=change(d.id){ put("item",d.id);put("sold",on) }
+    fun options(o:Options)=change(o.dish){
+        put("item",o.dish)
+        put("sizes",api.json.encodeToJsonElement(o.sizes));put("extras",api.json.encodeToJsonElement(o.extras))
+    }
     fun remove(d:Dish)=change(null){ put("remove",d.id) }
     fun add(d:Draft)=change(d.id){
         putJsonObject("add"){
@@ -98,6 +108,7 @@ class Store(app:Application):AndroidViewModel(app) {
         shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);what() }.toString())
         saved=done
         if(draft?.id==done) draft=null
+        if(options?.dish==done) options=null
     }
     fun choose(photo:Uri){
         viewModelScope.launch {

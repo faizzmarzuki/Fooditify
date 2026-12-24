@@ -1,9 +1,9 @@
 [
 {"id":"burger","name":"Stack & Co.","category":"Burgers","rating":"4.9","mins":20,"fee":300,"area":"Bukit Bintang","items":[
-{"id":"burger","name":"Double cheddar stack","detail":"Seared beef, melted cheddar, house pickles and pepper mayo on brioche.","price":1890},
+{"id":"burger","name":"Double cheddar stack","detail":"Seared beef, melted cheddar, house pickles and pepper mayo on brioche.","price":1890,"extras":[{"name":"Extra beef patty","price":600},{"name":"Cheddar slice","price":200},{"name":"Fried egg","price":180}]},
 {"id":"fries","name":"Sea salt fries","detail":"Crisp shoestring potatoes with roasted garlic dip.","price":650}]},
 {"id":"pizza","name":"Forno 28","category":"Italian","rating":"4.8","mins":30,"fee":0,"area":"Changkat","items":[
-{"id":"pizza","name":"Margherita","detail":"Wood-fired 10-inch pizza with tomato, mozzarella and fresh basil.","price":2400},
+{"id":"pizza","name":"Margherita","detail":"Wood-fired pizza with tomato, mozzarella and fresh basil.","price":2400,"sizes":[{"name":"10-inch","price":0},{"name":"14-inch","price":1200}],"extras":[{"name":"Extra mozzarella","price":400},{"name":"Mushrooms","price":300}]},
 {"id":"pasta","name":"Basil pesto pasta","detail":"Basil, pine nuts, olive oil and parmesan.","price":1990}]},
 {"id":"sushi","name":"Nori House","category":"Japanese","rating":"4.9","mins":25,"fee":450,"area":"KLCC","items":[
 {"id":"sushi","name":"Sushi selection","detail":"Eight pieces with soy sauce, pickled ginger and wasabi.","price":2990},
@@ -16,5 +16,5 @@
 {"id":"salad","name":"Market salad","detail":"Mixed leaves, tomatoes and house vinaigrette.","price":1290}]},
 {"id":"cake","name":"Sunday Bakehouse","category":"Dessert","rating":"4.6","mins":25,"fee":350,"area":"Pudu","items":[
 {"id":"cake","name":"Chocolate layer cake","detail":"One generous slice with dark chocolate ganache.","price":1190},
-{"id":"coffee","name":"Iced latte","detail":"Double espresso poured over cold milk and ice.","price":990}]}
+{"id":"coffee","name":"Iced latte","detail":"Double espresso poured over cold milk and ice.","price":990,"sizes":[{"name":"Regular","price":0},{"name":"Large","price":250}],"extras":[{"name":"Oat milk","price":200},{"name":"Extra shot","price":250}]}]}
 ]

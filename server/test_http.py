@@ -31,7 +31,7 @@ class HTTP(unittest.TestCase):
                     self.assertEqual(len(send('menu')), 6)
                     with self.assertRaises(HTTPError):
                         send('staff')
-                    data = dict(id=str(uuid.uuid4()), shop='pizza', qty={'pizza':1},
+                    data = dict(id=str(uuid.uuid4()), shop='pizza', qty={'pizza':1}, picks={'pizza': dict(dish='pizza', size='10-inch')},
                                 pickup=False, total=2400, note='', promo='', phone='0123456789',
                                 name='Test', address='Unit 77, KL')
                     order = send('orders', data)
@@ -65,7 +65,7 @@ class HTTP(unittest.TestCase):
                         return json.load(response), response.headers['ETag'], time.monotonic()
                 try:
                     oid = str(uuid.uuid4())
-                    send('orders', buyer, dict(id=oid, shop='pizza', qty={'pizza': 1}, pickup=False, total=2400,
+                    send('orders', buyer, dict(id=oid, shop='pizza', qty={'pizza': 1}, picks={'pizza': dict(dish='pizza', size='10-inch')}, pickup=False, total=2400,
                                                note='', promo='', phone='0123456789', name='Test', address='Unit 77, KL'))
                     made = send('rider', api.ADMIN, dict(name='Aina'))[0]
                     send('shift', made['token'], dict(online=True))

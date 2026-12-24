@@ -77,13 +77,50 @@ def add(db, shop, dish):
     db.execute('INSERT INTO photos VALUES(?,?)', (did, photo))
 
 
+def choices(options, most):
+    """Sizes or extras as the shop wrote them. Each price is added to the dish's own."""
+    require(isinstance(options, list) and len(options) <= most, f'Use up to {most} choices')
+    clean = []
+    for o in options:
+        require(isinstance(o, dict) and isinstance(o['name'], str), 'Invalid choice')
+        name = ' '.join(o['name'].split())
+        require(1 <= len(name) <= 40, 'Name each choice, in up to 40 letters')
+        require(type(o['price']) is int and 0 <= o['price'] <= 100000, 'Invalid price')
+        require(all(c['name'].lower() != name.lower() for c in clean), f'{name} is there twice')
+        clean.append(dict(name=name, price=o['price']))
+    return clean
+
+
+def line(item, pick, n):
+    """One line of an order: what to cook, and the price of one."""
+    size, extras, note = pick.get('size', ''), pick.get('extras', []), pick.get('note', '')
+    sizes = {o['name']: o['price'] for o in item.get('sizes', [])}
+    offered = {o['name']: o['price'] for o in item.get('extras', [])}
+    require(isinstance(size, str) and isinstance(extras, list) and all(isinstance(x, str) for x in extras)
+            and len(set(extras)) == len(extras), 'Check your choices')
+    require((size in sizes if sizes else size == '') and all(x in offered for x in extras),
+            'Menu changed. Refresh your bag.')
+    require(isinstance(note, str) and len(note) <= 140, 'Keep dish notes under 140 letters')
+    chosen = ([size] if size else []) + [x for x in offered if x in extras]
+    price = item['price'] + sizes.get(size, 0) + sum(offered[x] for x in extras)
+    return dict(qty=n, name=item['name'], chosen=chosen, note=' '.join(note.split())), price
+
+
 def checkout(body, shop):
     qty = body['qty']
     require(isinstance(qty, dict) and qty and all(
         type(n) is int and 1 <= n <= 20 for n in qty.values()), 'Check quantities')
-    lines = [i for i in shop['items'] if i['id'] in qty and not i.get('sold')]
-    require(not shop.get('closed') and len(lines) == len(qty), 'Menu changed. Refresh your bag.')
-    subtotal = sum(qty[i['id']] * i['price'] for i in lines)
+    # A key is a dish, or a customised line whose choices are in picks.
+    picks = body.get('picks', {})
+    require(isinstance(picks, dict) and all(isinstance(p, dict) for p in picks.values())
+            and picks.keys() <= qty.keys() and len(qty) <= 50, 'Check your choices')
+    items = {i['id']: i for i in shop['items'] if not i.get('sold')}
+    wanted = [(picks.get(k, {'dish': k}), n) for k, n in qty.items()]
+    require(not shop.get('closed') and all(p['dish'] in items for p, _ in wanted), 'Menu changed. Refresh your bag.')
+    order = list(items)
+    wanted.sort(key=lambda w: order.index(w[0]['dish']))
+    lines, prices = zip(*(line(items[p['dish']], p, n) for p, n in wanted))
+    subtotal = sum(l['qty'] * p for l, p in zip(lines, prices))
     require(type(body['pickup']) is bool, 'Choose delivery or pickup')
     fee = 0 if body['pickup'] else shop['fee']
     require(body['promo'] == '' or (body['promo'] == 'FEAST5' and subtotal >= 2500),
@@ -101,7 +138,9 @@ def checkout(body, shop):
     require(len(fields['address']) >= 5, 'Enter your full delivery address')
     return dict(fields, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
                 promo=body['promo'], total=total, status='Received', rating=0,
-                summary=', '.join(f"{qty[i['id']]} × {i['name']}" for i in lines),
+                picks=picks, lines=list(lines),
+                summary=', '.join(f"{l['qty']} × {l['name']}" + (f" ({', '.join(l['chosen'])})" if l['chosen'] else '')
+                                  for l in lines),
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
 
@@ -112,6 +151,10 @@ def view(db, order, role):
     if role != 'staff':
         # The shop shows the code; the rider types it in to prove they are at the counter.
         seen.pop('code', None)
+    if role == 'rider':
+        # Notes are for the kitchen.
+        seen.pop('lines', None)
+        seen.pop('picks', None)
     if role == 'rider' and order['status'] == 'Completed':
         for k in ('name', 'phone', 'address', 'note'):
             seen.pop(k)
@@ -233,7 +276,11 @@ def handle(db, route, key, body):
                 item = next((i for i in shop['items'] if i['id'] == body['item']), None)
                 require(item, 'This dish is no longer on your menu')
                 # Each is optional, so marking a dish sold out cannot undo a price changed elsewhere.
-                require('price' in body or 'sold' in body, 'Nothing to change')
+                require(body.keys() & {'price', 'sold', 'sizes'}, 'Nothing to change')
+                if 'sizes' in body:
+                    sizes, extras = choices(body['sizes'], 6), choices(body['extras'], 20)
+                    require(len(sizes) != 1, 'Add a second size, or remove the only one')
+                    item.update(sizes=sizes, extras=extras)
                 if 'price' in body:
                     item['price'] = priced(body['price'])
                 if 'sold' in body:

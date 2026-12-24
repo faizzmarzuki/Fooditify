@@ -4,6 +4,34 @@ struct Dish: Codable, Identifiable {
     let id, name, detail: String
     let price: Int
     let sold: Bool?
+    var sizes: [Choice]? = nil, extras: [Choice]? = nil
+    var custom: Bool { sizes?.isEmpty == false || extras?.isEmpty == false }
+    /// The least it can cost.
+    var from: Int { price + (sizes?.map(\.price).min() ?? 0) }
+    /// The price of one as picked, or nil when the menu no longer offers that.
+    func unit(_ p: Pick) -> Int? {
+        let sizes = sizes ?? []
+        guard sizes.isEmpty == p.size.isEmpty, let size = p.size.isEmpty ? 0 : sizes.first(where:{ $0.name == p.size })?.price else { return nil }
+        var sum = price + size
+        for x in p.extras {
+            guard let extra = extras?.first(where:{ $0.name == x }) else { return nil }
+            sum += extra.price
+        }
+        return sum
+    }
+}
+/// A size or an extra. Its price is added to the dish's own.
+struct Choice: Codable, Equatable { var name: String; var price: Int }
+/// A dish as the customer wants it.
+struct Pick: Codable, Equatable {
+    let dish: String
+    var size = "", extras: [String] = [], note = ""
+    /// The same choices share one line in the bag. A dish as it comes is just its id.
+    var key: String {
+        size.isEmpty && extras.isEmpty && note.isEmpty ? dish
+            : [dish,size,extras.sorted().joined(separator:"\u{1f}"),note].joined(separator:"\u{1e}")
+    }
+    var chosen: [String] { (size.isEmpty ? [] : [size]) + extras }
 }
 struct Shop: Codable, Identifiable {
     let id, name, category, rating, area: String
@@ -16,6 +44,7 @@ struct Order: Codable, Identifiable {
     let qty: [String:Int]
     let total, rating: Int
     let pickup: Bool
+    var picks: [String:Pick]? = nil
     var riderName: String? = nil
     /// When the shop expects it to be ready, in seconds since 1970, or why the shop declined it.
     var due: Double? = nil, reason: String? = nil
