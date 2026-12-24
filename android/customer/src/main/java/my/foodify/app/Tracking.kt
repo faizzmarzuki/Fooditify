@@ -108,9 +108,6 @@ private fun headline(o:Order,shop:String,area:String)=when(o.status){
     if(!o.active || m.tracking==null) OutlinedButton(reorder,enabled=!m.busy){Text("Order again")}
 }
 
-@Composable private fun Art(@DrawableRes art:Int,modifier:Modifier=Modifier){
-    Image(painterResource(art),null,modifier.fillMaxSize())
-}
 @Composable private fun Scene(o:Order){
     when(o.status){
         "Received" -> Drift(R.drawable.shop_open)
@@ -120,15 +117,6 @@ private fun headline(o:Order,shop:String,area:String)=when(o.status){
         "Completed" -> Art(R.drawable.order_delivered)
         else -> Art(R.drawable.order_cancelled)
     }
-}
-/** Loops from 0 to 1. The system stops it when animations are turned off. */
-@Composable private fun loop(ms:Int)=rememberInfiniteTransition(label="loop")
-    .animateFloat(0f,1f,infiniteRepeatable(tween(ms,easing=LinearEasing)),label="loop")
-private fun wave(t:Float)=sin(t*2*PI).toFloat()
-
-@Composable private fun Drift(@DrawableRes art:Int){
-    val t=loop(3900)
-    Art(art,Modifier.graphicsLayer { translationY=wave(t.value)*4.dp.toPx() })
 }
 /** Steam rising from the wok in shop_kitchen, which is drawn on an 800 by 600 page. */
 @Composable private fun Steam(){
@@ -145,41 +133,6 @@ private fun wave(t:Float)=sin(t*2*PI).toFloat()
                     drawPath(wisp,Color.White,alpha=sin(life*PI).toFloat()*.8f,style=Stroke(7f,cap=StrokeCap.Round))
                 }
             }
-        }
-    }
-}
-/** A scene, not a map: the road passes and the wheels roll at the same speed. */
-@Composable private fun Ride(){
-    // One loop is a whole number of streets, road marks and wheel turns, so it never jumps.
-    val t=loop(24000)
-    BoxWithConstraints(Modifier.fillMaxSize().clip(Round).background(Color(0xFFFFF6E0))){
-        val road=34.dp
-        val high=(maxHeight-road)*.8f
-        val wide=high*(800/260f)
-        val bike=min(210f,maxWidth.value*.55f).dp
-        val marks=70.dp
-        val far=marks*44
-        val unit=bike/340
-        repeat((maxWidth/wide).toInt()+2){ k->
-            Image(painterResource(R.drawable.ride_street),null,Modifier.align(Alignment.BottomStart)
-                .wrapContentSize(Alignment.BottomStart,unbounded=true).size(wide,high)
-                .graphicsLayer { translationX=(wide*k-wide*((t.value*2)%1)).toPx();translationY=-road.toPx() },contentScale=ContentScale.FillBounds)
-        }
-        Canvas(Modifier.fillMaxWidth().height(road).align(Alignment.BottomStart)){
-            drawRect(Color(0xFF523700))
-            val step=marks.toPx()
-            val gone=(far.toPx()*t.value)%step
-            repeat((size.width/step).toInt()+2){ k->
-                drawRoundRect(Mango,Offset(k*step-gone,20.dp.toPx()),Size(38.dp.toPx(),4.dp.toPx()),CornerRadius(2.dp.toPx()))
-            }
-        }
-        Box(Modifier.align(Alignment.BottomCenter).offset(y=-(road-12.dp)).size(bike,bike*(300/340f))){
-            val turns=(far/(unit*33*2*PI.toFloat())).roundToInt()
-            listOf(75,261).forEach { x->
-                Image(painterResource(R.drawable.ride_wheel),null,Modifier.offset(unit*x,unit*226).size(unit*66)
-                    .graphicsLayer { rotationZ=360*turns*t.value })
-            }
-            Image(painterResource(R.drawable.ride_scooter),null,Modifier.fillMaxSize().graphicsLayer { translationY=wave(t.value*34)*unit.toPx()*2 })
         }
     }
 }

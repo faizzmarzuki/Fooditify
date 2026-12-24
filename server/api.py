@@ -112,10 +112,12 @@ def ride(db, route, rider, body):
     if route == 'GET /orders':
         return [view(db, o, 'rider') for o in trips(db, rider)]
     if route == 'POST /shift':
-        require(type(body['online']) is bool, 'Choose online or offline')
-        require(body['online'] or not active(db, rider), 'Finish your delivery before going offline')
-        me = dict(id=rider, name=me['name'], online=body['online'])
-        if body['online'] and 'lat' in body:
+        # Without online this is only a new position. One that arrives late cannot put the rider back online.
+        online = body['online'] if 'online' in body else me['online']
+        require(type(online) is bool, 'Choose online or offline')
+        require(online or 'online' not in body or not active(db, rider), 'Finish your delivery before going offline')
+        me = dict(id=rider, name=me['name'], online=online)
+        if online and 'lat' in body:
             place = body['lat'], body['lng']
             require(all(type(n) in (int, float) for n in place)
                     and abs(place[0]) <= 90 and abs(place[1]) <= 180, 'Invalid location')

@@ -1,6 +1,6 @@
 # Foodify
 
-Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. The customer app works today. The shop and rider apps open to a welcome screen until their own screens are built, so staff manage restaurants through a responsive browser dashboard. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
+Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. The customer and rider apps work today. The shop app opens to a welcome screen until its own screens are built, so staff manage restaurants through a responsive browser dashboard. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
 
 The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`.
 
@@ -34,12 +34,16 @@ SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular
 
 ## Riders
 
-An admin selects **Add a rider** on the staff desk to get a rider key. The service then accepts these requests with that key:
+An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. Directions open in the phone's own map app.
+
+The app must stay open: offers and location sharing stop when it leaves the screen. The Mac preview never shares a location.
+
+The service accepts these requests with a rider key:
 
 | Request | What it does |
 |---|---|
 | `GET /shift` | The rider's own name, status and last location |
-| `POST /shift` | `online`, and `lat` and `lng` while online. Going offline erases the location |
+| `POST /shift` | `online`, and `lat` and `lng` while online. Without `online` it only updates the location. Going offline erases it |
 | `GET /offers` | Delivery orders being cooked or ready with no rider. No customer details |
 | `POST /accept` | Take one order by `id`. One delivery at a time |
 | `GET /orders` | Only this rider's deliveries. Customer details disappear once completed |
@@ -50,7 +54,7 @@ Once a rider accepts, only that rider can mark the order picked up or delivered.
 
 ## Live updates
 
-Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The shop and rider apps can wait on `orders` and `offers` the same way.
+Every `GET` reply carries an `ETag`. Send it back as `If-None-Match` and the service holds the request until the answer changes, or for 25 seconds. The customer apps do this while on screen, and the staff desk does it while signed in. Prices and sold-out dishes refresh with each reply, so they can be up to 25 seconds behind. The rider app waits on `offers`, or on `orders` during a trip. The shop app can wait on `orders` the same way.
 
 ## Mobile builds
 

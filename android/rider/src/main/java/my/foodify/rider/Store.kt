@@ -1,0 +1,192 @@
+package my.foodify.rider
+
+import android.Manifest.permission.*
+import android.annotation.SuppressLint
+import android.app.Application
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.location.*
+import android.os.*
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import my.foodify.core.*
+
+@Serializable data class Shift(val name:String,val online:Boolean)
+@Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String)
+/** A delivery this rider accepted. Customer details are gone once it is completed. */
+@Serializable data class Trip(val id:String,val shop:String,val status:String,val summary:String,val total:Int,
+    val name:String="",val phone:String="",val address:String="",val note:String=""){
+    val carrying get()=status=="On the way"
+}
+
+class Store(private val app:Application):AndroidViewModel(app) {
+    private val prefs=app.getSharedPreferences("foodify",0)
+    // shortcut: the key sits in private preferences, move it to Keystore with phone sign-in (milestone step 5)
+    var key by mutableStateOf(prefs.getString("key",null).orEmpty())
+        private set
+    private val api=Api { key }
+    private val shops=api.json.decodeFromString<List<Shop>>(app.assets.open("menu.json").bufferedReader().use { it.readText() })
+    var shift by mutableStateOf(saved<Shift>("shift"))
+        private set
+    /** Kept on the phone so the address survives a lost signal or a restart. */
+    var trip by mutableStateOf(saved<Trip>("trip"))
+        private set
+    var delivered by mutableStateOf<Trip?>(null)
+    private var offers by mutableStateOf(emptyList<Offer>())
+    private var passed by mutableStateOf(emptySet<String>())
+    val open get()=offers.filter { it.id !in passed }
+    val skipped get()=offers.size-open.size
+    var offline by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+    /** Counts failures, so the same message can shake again. */
+    var fails by mutableIntStateOf(0)
+        private set
+    private var revision=0
+    private var seen=""
+
+    fun shop(id:String)=shops.first { it.id==id }
+    private inline fun <reified T> saved(name:String)=prefs.getString(name,null)?.let { runCatching { api.json.decodeFromString<T>(it) }.getOrNull() }
+    private inline fun <reified T> keep(name:String,value:T?){
+        prefs.edit().putString(name,value?.let { api.json.encodeToString(it) }).apply()
+    }
+    private fun work(s:Shift){ shift=s;keep("shift",s) }
+    private fun carry(t:Trip?){ trip=t;keep("trip",t);if(t!=null){ offers=emptyList();seen="" } }
+    private fun fail(msg:String?){ error=msg;fails++ }
+
+    fun signIn(text:String){
+        val entry=text.trim()
+        if(!Regex("[A-Za-z0-9_-]{32,128}").matches(entry)) return fail("That isn’t a rider key. Copy the whole key.")
+        act {
+            val me=try { Api { entry }.request<Shift>("shift") }
+                catch(e:Rejected){ throw Rejected("This key doesn’t work. Ask for a new one.") }
+            prefs.edit().putString("key",entry).apply()
+            key=entry
+            work(me)
+        }
+    }
+    fun signOut(why:String?=null){
+        revision++
+        prefs.edit().clear().apply()
+        key="";shift=null;trip=null;delivered=null;offers=emptyList();passed=emptySet();seen="";offline=false
+        error=why
+    }
+    fun online(on:Boolean)=act {
+        work(api.request("shift",buildJsonObject { put("online",on) }.toString()))
+        if(!on){ offers=emptyList();passed=emptySet();seen="" }
+    }
+    fun pass(o:Offer){ passed=passed+o.id }
+    fun review(){ passed=emptySet() }
+    fun accept(o:Offer)=act { carry(api.request("accept",buildJsonObject { put("id",o.id) }.toString())) }
+    fun collect(t:Trip,code:String)=update(t,"On the way",code)
+    fun deliver(t:Trip)=update(t,"Completed")
+    private fun update(t:Trip,status:String,code:String="")=act {
+        settle(api.request("update",buildJsonObject { put("id",t.id);put("status",status);put("code",code) }.toString()))
+    }
+    fun handBack(t:Trip)=act {
+        api.send("release",buildJsonObject { put("id",t.id) }.toString())
+        passed=passed+t.id
+        carry(null)
+    }
+    private fun settle(t:Trip){
+        if(t.status=="Completed"){ delivered=t;carry(null) } else carry(t)
+    }
+    private fun act(what:suspend ()->Unit){
+        if(busy) return
+        busy=true
+        error=null
+        viewModelScope.launch {
+            try {
+                what()
+                revision++
+                offline=false
+            } catch(e:Rejected){
+                fail(e.message)
+                if(key!="") refresh()
+            } catch(e:CancellationException){ throw e }
+            catch(e:Exception){ offline=true;fail("Couldn’t reach Foodify. Check your signal and try again.") }
+            finally { busy=false }
+        }
+    }
+
+    /** Keeps the shift, trip and offers live while the app is on screen. */
+    suspend fun watch(){
+        while(true){
+            refresh(wait=true)
+            delay(if(offline) 5000 else 300)
+        }
+    }
+    private suspend fun refresh(wait:Boolean=false){
+        val start=++revision
+        try {
+            val me=try { api.request<Shift>("shift") } catch(e:Rejected){
+                if(start==revision) signOut("Your rider key was replaced. Sign in with the new one.")
+                return
+            }
+            val reply=api.send("orders")
+            if(start!=revision) return
+            offline=false
+            if(me!=shift) work(me)
+            take(reply.text)
+            if(trip!=null){
+                if(!wait) return
+                val next=api.send("orders",seen=reply.tag)
+                if(start==revision) take(next.text)
+            } else {
+                val next=api.send("offers",seen=if(wait) seen else "")
+                if(start!=revision) return
+                offers=api.json.decodeFromString(next.text)
+                seen=next.tag
+            }
+        } catch(e:CancellationException){ throw e }
+        catch(e:Exception){
+            currentCoroutineContext().ensureActive()
+            if(start==revision) offline=true
+        }
+    }
+    private fun take(text:String){
+        val all=api.json.decodeFromString<List<Trip>>(text)
+        val old=trip
+        val now=all.find { it.status!="Completed" }
+        if(old!=null && now?.id!=old.id){
+            val done=all.find { it.id==old.id }
+            if(done!=null) return settle(done)
+            if(!busy) fail("This delivery is no longer yours.") // Not when the rider just handed it back.
+        }
+        if(now!=old) carry(now)
+    }
+
+    fun located()=app.checkSelfPermission(ACCESS_COARSE_LOCATION)==PERMISSION_GRANTED
+    /** Sends the rider's position every few seconds. */
+    // shortcut: stops when the app leaves the screen, add a foreground service before a real pilot
+    suspend fun share()=places().conflate().collect { p->
+        try { api.send("shift",buildJsonObject { put("lat",p.latitude);put("lng",p.longitude) }.toString()) }
+        catch(e:CancellationException){ throw e }
+        catch(_:Exception){ currentCoroutineContext().ensureActive() } // The next position replaces this one.
+        delay(5000)
+    }
+    @SuppressLint("MissingPermission") private fun places()=callbackFlow<Location> {
+        val service=app.getSystemService(LocationManager::class.java)
+        val exact=app.checkSelfPermission(ACCESS_FINE_LOCATION)==PERMISSION_GRANTED
+        val source=if(exact) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+        val listener=object:LocationListener {
+            override fun onLocationChanged(place:Location){ trySend(place) }
+            // Needed before Android 11, where turning location off calls these.
+            override fun onProviderDisabled(provider:String){}
+            override fun onProviderEnabled(provider:String){}
+            @Deprecated("Deprecated in Java") override fun onStatusChanged(provider:String?,status:Int,extras:Bundle?){}
+        }
+        if(located() && source in service.allProviders){
+            service.getLastKnownLocation(source)?.let { trySend(it) }
+            service.requestLocationUpdates(source,5000,10f,listener,Looper.getMainLooper())
+        }
+        awaitClose { service.removeUpdates(listener) }
+    }
+}

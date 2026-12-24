@@ -10,9 +10,9 @@ See it moving: open `design/index.html` through any local web server, for exampl
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, dish options, online payment, accounts, push, the remaining motion rows |
 | Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
-| Rider app | Native apps with a welcome screen only, plus server support for trips | Every rider screen, dispatch, earnings |
+| Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems, location in the background |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
-| Motion | Shared springs in both cores, used on the customer home, shop and tracking screens | Everything in the motion table below |
+| Motion | Shared springs in both cores, used on the customer home, shop and tracking screens and the rider screens | Everything in the motion table below |
 
 Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
 
@@ -113,12 +113,16 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 ### 4. Rider app
 
 - [ ] Sign up with document upload and approval status.
-- [ ] Go online and offline, with location shared only while online.
-- [ ] Offer card: pay, distance, pickup and drop-off, countdown, accept or decline.
-- [ ] Trip: navigate to shop, enter pickup code, navigate to customer, proof of delivery.
+- [x] Go online and offline, with location shared only while online.
+- [ ] Keep sharing location while another app, such as maps, is in front. Until then the customer's map stops when the rider leaves Foodify.
+- [x] Offer card: shop, area, dishes, whether it is packed, slide to accept or pass.
+- [ ] Offer card: pay, distance, drop-off area and countdown. These need a pay rule, map positions and dispatch.
+- [x] Trip: directions in the phone's map app, pickup code, call the customer, cash to collect, hand back, delivered. The trip stays on the phone through a lost signal or restart.
+- [ ] Trip: map inside the app that turns with the rider, proof of delivery.
 - [ ] Earnings by trip, day and week.
 - [ ] Problems: shop closed, customer unreachable, breakdown, emergency contact.
-- [ ] Large controls that work one-handed, and strong contrast in sunlight.
+- [x] Large controls at the bottom that work one-handed.
+- [ ] Check contrast in sunlight, and the slide control on a real iPhone. In tests on a Mac, 2 of about 60 simulated drags sprang back without sending.
 - [ ] Dispatch: offer to the nearest online rider, then the next after a timeout. Tell the shop if nobody accepts.
 
 **Done when** a real rider completes a trip on a real phone, including a lost signal midway, and nobody else can see their location after delivery.
@@ -177,7 +181,7 @@ Motion shows cause and effect. It never delays a tap.
 | Rider | Waiting | Radar pulse around the rider |
 | Rider | Offer | Card rises, countdown bar drains, slide to accept |
 | Rider | Trip | Map follows and turns with the rider. Next step slides in |
-| Rider | Delivered | Earnings count up once |
+| Rider | Delivered | Cash collected counts up once. Earnings once there is a pay rule |
 | All | Loading, error, empty | Skeletons after 300 ms. Errors shake once. Illustrations drift gently |
 
 Rules for every screen:

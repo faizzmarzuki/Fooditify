@@ -177,6 +177,14 @@ class Orders(unittest.TestCase):
             with self.subTest(place=place), self.assertRaises(ValueError):
                 self.call('shift', dict(online=True, **place), on)
 
+    def test_rider_late_position(self):
+        rider, place = self.rider(), dict(lat=3.15, lng=101.7)
+        self.assertEqual(self.call('shift', place, rider)['lat'], 3.15)
+        self.call('shift', dict(online=False), rider)
+        late = self.call('shift', place, rider)
+        self.assertFalse(late['online'])
+        self.assertNotIn('lat', late)
+
     def test_rider_code_limit(self):
         first, second, oid = self.rider(), self.rider(), self.cooking()
         self.call('update', dict(id=oid, status='Ready'), self.seller)

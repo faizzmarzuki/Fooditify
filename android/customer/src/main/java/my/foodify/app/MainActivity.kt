@@ -40,10 +40,6 @@ import my.foodify.core.R
 // The promotion stays dark over its photo in both themes.
 private val Cocoa = Color(0xFF523700)
 private val Cream = Color(0xFFFFEFC7)
-private val photos=mapOf("burger" to R.drawable.burger,"pizza" to R.drawable.pizza,
-    "sushi" to R.drawable.sushi,"curry" to R.drawable.curry,"bowl" to R.drawable.bowl,
-    "cake" to R.drawable.cake,"coffee" to R.drawable.coffee,"fries" to R.drawable.fries,
-    "salad" to R.drawable.salad,"rice" to R.drawable.rice,"pasta" to R.drawable.pasta,"ramen" to R.drawable.ramen)
 
 class MainActivity:ComponentActivity(){
     private val store by viewModels<Store>()
@@ -54,9 +50,6 @@ class MainActivity:ComponentActivity(){
             FoodifyTheme { Foodify(store) }
         }
     }
-}
-@Composable internal fun Photo(id:String,modifier:Modifier){
-    Image(painterResource(photos.getValue(id)),null,modifier,contentScale=ContentScale.Crop)
 }
 @Composable private fun Field(label:String,value:String,change:(String)->Unit){
     OutlinedTextField(value,change,label={Text(label)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),singleLine=true,
