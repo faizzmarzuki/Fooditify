@@ -4,6 +4,7 @@ struct Dish: Codable, Identifiable {
     let id, name, detail: String
     let price: Int
     let sold: Bool?
+    var veg: Bool? = nil
     var sizes: [Choice]? = nil, extras: [Choice]? = nil
     var custom: Bool { sizes?.isEmpty == false || extras?.isEmpty == false }
     /// The least it can cost.
@@ -38,6 +39,16 @@ struct Shop: Codable, Identifiable {
     let mins, fee: Int
     let items: [Dish]
     let closed: Bool?
+    /// Checked by an admin. Customers only get it while it is valid.
+    var halal: Certificate? = nil
+    /// Sent by the shop and not approved. Only the shop gets it.
+    var claim: Certificate? = nil
+}
+struct Certificate: Codable, Equatable {
+    let number, until: String
+    var refused: Bool? = nil
+    static let plain = Date.ISO8601FormatStyle(timeZone:.current).year().month().day()
+    var day: String { (try? Date(until,strategy:Self.plain))?.formatted(date:.abbreviated,time:.omitted) ?? until }
 }
 struct Order: Codable, Identifiable {
     let id, shop, status, summary, created: String

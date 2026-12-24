@@ -33,6 +33,8 @@ struct Content: View {
     @State private var query = ""
     @State private var category = "All"
     @State private var free = false
+    @State private var halal = false
+    @State private var veg = false
     @State private var fast = false
     @State private var top = false
     @State private var clear = false
@@ -181,7 +183,8 @@ struct Content: View {
         var a = m.shops.filter { s in
             if m.page == 1 { return m.local.saved.contains(s.id) }
             let terms = [s.name,s.category,s.area] + s.items.map(\.name)
-            return (!free || s.fee == 0) && (category == "All" || category == s.category)
+            return (!free || s.fee == 0) && (!halal || s.halal != nil)
+                && (!veg || s.items.contains { $0.veg == true && $0.sold != true }) && (category == "All" || category == s.category)
                 && (query.isEmpty || terms.joined(separator:" ").localizedCaseInsensitiveContains(query))
         }
         if fast && m.page == 0 { a.sort { $0.mins < $1.mins } }
@@ -249,12 +252,14 @@ struct Content: View {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack {
                     chip("Free delivery",free) { withAnimation(glide) { free.toggle() } }
+                    chip("Halal certified",halal) { withAnimation(glide) { halal.toggle() } }
+                    chip("Vegetarian",veg) { withAnimation(glide) { veg.toggle() } }
                     chip("Fastest",fast) { withAnimation(glide) { fast.toggle(); top=false } }
                     chip("Top rated",top) { withAnimation(glide) { top.toggle(); fast=false } }
                 }
             }
             // Browsing only: a search or filter goes straight to its results.
-            if query.isEmpty && category == "All" && !free && !fast && !top {
+            if query.isEmpty && category == "All" && !free && !halal && !veg && !fast && !top {
                 if !again.isEmpty {
                     section("Order again")
                     ScrollView(.horizontal,showsIndicators:false) {
@@ -270,7 +275,7 @@ struct Content: View {
             Button { Task { await m.refresh() } } label: { Text("Try again").action() }
         } else if results.isEmpty {
             if m.page == 1 { Notice(art:"saved-empty",title:"No saved places yet",detail:"Tap a heart to save a place.") }
-            else { Notice(art:"empty-bag",title:"No matches",detail:"Try another search or filter.") }
+            else { Notice(art:"empty-bag",title:"No matches",detail:halal ? "We only show halal restaurants whose certificate we’ve checked." : "Try another search or filter.") }
         }
         ForEach(Array(results.enumerated()),id:\.element.id) { n,s in
             Button { withAnimation(glide) { m.selected=s.id } } label: {
@@ -300,16 +305,21 @@ struct Content: View {
                 Text("\(fee)  ·  \(wait(s))")
             }
             Text("\(s.category) · \(s.area)").foregroundStyle(Color.muted)
+            if s.halal != nil { Text("✓ Halal certified").bold().foregroundStyle(Color.pandan) }
         }.font(.subheadline)
     }
     @ViewBuilder func menu(_ s:Shop) -> some View {
         details(s)
+        if let c = s.halal { Text("Certificate \(c.number) · valid until \(c.day)").font(.subheadline).foregroundStyle(Color.muted) }
         if s.closed == true { Notice(art:"shop-closed",title:"Paused for now",detail:"This restaurant isn’t taking orders. Check back soon.") }
         Text("Menu").font(.title2.bold())
+        let some = s.items.filter { $0.veg == true }
+        let dishes = veg && !some.isEmpty ? some : s.items
+        if !some.isEmpty && some.count < s.items.count { chip("Vegetarian only",veg) { withAnimation(glide) { veg.toggle() } } }
         if s.items.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"This restaurant is still setting up its menu.") }
         VStack(spacing:0) {
-            ForEach(s.items) { i in
-                if i.id != s.items.first?.id { Divider() }
+            ForEach(dishes) { i in
+                if i.id != dishes.first?.id { Divider() }
                 dish(i,s)
             }
         }
@@ -330,7 +340,10 @@ struct Content: View {
                         ForEach(line.pick.chosen,id:\.self) { Text($0).font(.subheadline).foregroundStyle(Color.muted) }
                         if !line.pick.note.isEmpty { Text("“\(line.pick.note)”").font(.subheadline).foregroundStyle(Color.muted) }
                         if !out { Text("Change").font(.subheadline.bold()).underline() }
-                    } else { Text(i.detail).foregroundStyle(Color.muted).font(.subheadline) }
+                    } else {
+                        Text(i.detail).foregroundStyle(Color.muted).font(.subheadline)
+                        if i.veg == true { Text("Vegetarian").font(.subheadline.bold()).foregroundStyle(Color.pandan) }
+                    }
                     if out { Text("Unavailable").bold().foregroundStyle(Color.sambal) }
                 }.multilineTextAlignment(.leading).frame(maxWidth:.infinity,minHeight:120,alignment:.topLeading).contentShape(Rectangle())
             }

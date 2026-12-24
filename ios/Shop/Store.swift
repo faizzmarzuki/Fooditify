@@ -96,6 +96,9 @@ struct Draft { let id = UUID().uuidString; var name = "", detail = "", sen = 0, 
     }
     func price(_ d: Dish,_ sen: Int) { change(d.id,["item":d.id,"price":sen]) }
     func sold(_ d: Dish,_ on: Bool) { change(d.id,["item":d.id,"sold":on]) }
+    func veg(_ d: Dish,_ on: Bool) { change(d.id,["item":d.id,"veg":on]) }
+    /// Sends a certificate to be checked, or takes it away.
+    func halal(_ c: Certificate?) { change("halal",["halal":c.map { ["number":$0.number,"until":$0.until] as Any } ?? NSNull()]) }
     func options(_ o: Options) {
         let plain = { (rows: [Options.Row]) in rows.map { ["name":$0.choice.name,"price":$0.choice.price] as [String:Any] } }
         change(o.dish,["item":o.dish,"sizes":plain(o.sizes),"extras":plain(o.extras)])

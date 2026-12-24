@@ -26,6 +26,7 @@ struct DishSheet: View {
                 Photo(id:i.id).frame(height:200).clipShape(RoundedRectangle(cornerRadius:20)).padding(.top,20)
                 Text(i.name).font(.title.bold()).accessibilityAddTraits(.isHeader)
                 if !i.detail.isEmpty { Text(i.detail).foregroundStyle(Color.muted) }
+                if i.veg == true { Text("Vegetarian").font(.subheadline.bold()).foregroundStyle(Color.pandan) }
                 if let sizes = i.sizes, !sizes.isEmpty {
                     group("Size","Required")
                     ForEach(sizes,id:\.name) { o in

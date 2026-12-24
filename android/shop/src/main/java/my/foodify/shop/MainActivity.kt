@@ -185,17 +185,81 @@ private val names=listOf("New","Cooking","Ready")
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
         // Bring a new dish into view.
-        val at=dishes.indexOfFirst { it.id==m.saved }+1
+        val at=dishes.indexOfFirst { it.id==m.saved }+2 // After the button and the certificate.
         withFrameNanos {}
-        if(at>0 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
+        if(at>1 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
         delay(2500);m.saved=null
     }
     LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item("add",{GridItemSpan(maxLineSpan)}){ Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) } }
+        item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
         if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
         items(dishes,{it.id}){ Box(Modifier.animateItem()){ Item(m,it) } }
     }
+}
+@Composable private fun Saved(on:Boolean)=AnimatedVisibility(on,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
+    Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
+}
+/** The shop's halal certificate, and where checking it has got to. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun Halal(m:Store){
+    val shop=m.shop?:return
+    val old=shop.halal
+    val claim=shop.claim
+    val today=java.time.LocalDate.now().toString()
+    var edit by rememberSaveable { mutableStateOf(false) }
+    var days by rememberSaveable { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    // Kept after sending, so a refused number can be corrected.
+    var number by rememberSaveable { mutableStateOf("") }
+    var until by rememberSaveable { mutableStateOf("") }
+    Panel {
+        Text("Halal certificate",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
+        if(old!=null){
+            val ended=old.until<today
+            Text(if(ended) "Expired on ${old.day}" else "✓ Halal certified until ${old.day}",color=if(ended) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
+            Text(old.number,color=palette.muted)
+        }
+        if(claim!=null){
+            Text(if(claim.refused) "We couldn’t confirm this one. Check the details and send it again." else "Being checked by Foodify",
+                color=if(claim.refused) palette.sambal else palette.ink,fontWeight=FontWeight.Bold)
+            Text("${claim.number} · until ${claim.day}",color=palette.muted)
+        }
+        if(old==null && claim==null) Text("In Malaysia, only certified restaurants can be called halal. Customers see it once we’ve checked your certificate.",color=palette.muted)
+        FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Quiet(if(claim!=null) "Change details" else if(old!=null) "Renew" else "Add certificate"){
+                if(claim!=null){ number=claim.number;until=claim.until }
+                edit=true
+            }
+            if(old!=null || claim!=null) TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
+            Saved(m.saved=="halal")
+        }
+    }
+    if(edit && !days) AlertDialog({edit=false},title={Text("Halal certificate")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Text("Copy these from your JAKIM or state certificate.")
+            Entry("Certificate number",number,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Characters)){ number=it.take(60) }
+            Quiet(if(until=="") "Choose expiry date" else "Expires "+Certificate("",until).day,Modifier.fillMaxWidth()){ days=true }
+        }
+    },confirmButton={Button({edit=false;m.halal(Certificate(number,until))},enabled=!m.busy && number.trim().length>2 && until!=""){Text("Send to check",fontWeight=FontWeight.Bold)}},
+        dismissButton={TextButton({edit=false}){Text("Cancel",color=palette.ink)}})
+    if(days){
+        val now=java.time.LocalDate.now()
+        val day=86400000L
+        val pick=rememberDatePickerState(initialSelectedDateMillis=until.ifEmpty { null }?.let { java.time.LocalDate.parse(it).toEpochDay()*day },
+            yearRange=now.year..now.year+3,selectableDates=object:SelectableDates {
+                override fun isSelectableDate(utcTimeMillis:Long)=utcTimeMillis/day>=now.toEpochDay()
+            })
+        DatePickerDialog({days=false},confirmButton={TextButton({
+            until=java.time.LocalDate.ofEpochDay(pick.selectedDateMillis!!/day).toString();days=false
+        },enabled=pick.selectedDateMillis!=null){Text("Choose",color=palette.ink)}},
+            dismissButton={TextButton({days=false}){Text("Cancel",color=palette.ink)}}){ DatePicker(pick,colors=DatePickerDefaults.colors(todayContentColor=palette.ink)) }
+    }
+    if(ask) AlertDialog({ask=false},title={Text("Remove your halal certificate?")},
+        text={Text("Customers stop seeing your shop as halal certified. To show it again, you’ll need another check.")},
+        confirmButton={TextButton({ask=false;m.halal(null)}){Text("Remove",color=palette.sambal)}},
+        dismissButton={TextButton({ask=false}){Text("Keep it",color=palette.ink)}})
 }
 @Composable private fun Item(m:Store,d:Dish){
     var edit by rememberSaveable { mutableStateOf(false) }
@@ -216,13 +280,16 @@ private val names=listOf("New","Cooking","Ready")
             Text(if(d.sold) "Sold out" else "Available",Modifier.weight(1f),color=if(d.sold) palette.sambal else palette.pandan,fontWeight=FontWeight.Bold)
             Switch(!d.sold,null,enabled=!m.busy)
         }
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(d.veg,enabled=!m.busy,role=Role.Switch){ m.veg(d,it) },
+            verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){ Text("Vegetarian",fontWeight=FontWeight.Bold);Text("No meat, poultry or seafood",fontSize=14.sp,color=palette.muted) }
+            Switch(d.veg,null,enabled=!m.busy)
+        }
         FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Quiet("Change price"){ edit=true }
             Quiet("Sizes & extras"){ m.options=Options(d.id,d.sizes,d.extras) }
             TextButton({ask=true},Modifier.heightIn(min=48.dp),enabled=!m.busy){Text("Remove",color=palette.sambal,fontSize=16.sp)}
-            AnimatedVisibility(m.saved==d.id,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
-                Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
-            }
+            Saved(m.saved==d.id)
         }
     }
     if(edit) Price(d,{ edit=false }){ edit=false;m.price(d,it) }

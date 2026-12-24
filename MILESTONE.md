@@ -94,7 +94,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Dish sheet: sizes, extras, a note, quantity and a running price. Lines can be changed in the bag.
 - [x] Bag and checkout: edit, delivery or pickup, arrival time, promo, fees and total in plain sight.
 - [ ] Checkout: payment method.
-- [ ] Halal and vegetarian filters, from details each shop supplies and someone checks.
+- [x] Halal and vegetarian filters. Shops send a halal certificate, an admin checks it, and it shows until it expires. Shops mark vegetarian dishes themselves.
 - [x] Live tracking: a scene for each status, cancel while allowed, rider on Apple's map on iOS.
 - [ ] Live tracking: map inside the Android app (needs a Google Maps key), arrival notice, call or message rider, travelled route.
 - [ ] Delivered: rate shop and rider, reorder, receipt, get help.

@@ -76,11 +76,25 @@ async function orders(seen){
 async function refresh(){
  try{
  error({message:''});await orders()
- const s=(await api('menu')).find(s=>s.id===picker.value),box=$('aside')
+ const all=await api('menu'),s=all.find(s=>s.id===picker.value),box=$('aside')
+ for(const o of picker.options){const c=all.find(s=>s.id===o.value);o.textContent=c.name+(role.admin&&c.claim&&!c.claim.refused?' • halal certificate to check':'')}
  box.replaceChildren();el(box,'h2','Menu · '+s.area)
  act(box,s.closed?'Open restaurant':'Pause orders',()=>api('menu',{shop:s.id,closed:!s.closed}))
+ const cert=el(box,'article'),say=c=>c.number+', valid until '+c.until;el(cert,'h3','Halal certificate')
+ el(cert,'p',s.halal?'Approved: '+say(s.halal):'None approved. Customers don’t see this restaurant as halal.')
+ if(s.claim){
+ el(cert,'p',(s.claim.refused?'Not confirmed: ':'Waiting for a check: ')+say(s.claim))
+ if(role.admin){
+ const link=el(cert,'a','Look it up on the official halal portal');link.href='https://www.halal.gov.my/';link.target='_blank';link.rel='noreferrer'
+ el(cert,'small','Match the restaurant’s name, address, number and expiry date.')
+ const answer=ok=>api('menu',{shop:s.id,check:{number:s.claim.number,until:s.claim.until},ok})
+ act(cert,'Approve',async()=>{if(confirm('Show '+s.name+' as halal certified?'))await answer(true)})
+ if(!s.claim.refused)act(cert,'Can’t confirm it',()=>answer(false))
+ }
+ }
+ if(s.halal||s.claim)act(cert,'Remove certificate',async()=>{if(confirm('Remove the halal certificate from '+s.name+'?'))await api('menu',{shop:s.id,halal:null})})
  for(const i of s.items){
- const card=el(box,'article');el(card,'h3',i.name);el(card,'span','RM ')
+ const card=el(box,'article');el(card,'h3',i.name+(i.veg?' · Vegetarian':''));el(card,'span','RM ')
  const field=el(card,'input');field.type='number';field.step='.01';field.value=(i.price/100).toFixed(2)
  const save=sold=>api('menu',{shop:s.id,item:i.id,price:Math.round(field.value*100),sold})
  act(card,'Save price',()=>save(!!i.sold));act(card,i.sold?'Restock':'Mark sold out',()=>save(!i.sold))

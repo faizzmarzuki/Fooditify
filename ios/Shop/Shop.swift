@@ -196,6 +196,7 @@ private struct Menu: View {
                     ScrollView {
                         VStack(spacing:12) {
                             Quiet(label:"Add a dish") { m.draft = Draft() }
+                            Halal(m:m)
                             if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
                             LazyVGrid(columns:[GridItem(.adaptive(minimum:300),spacing:12)],spacing:12) {
                                 ForEach(dishes) { Item(m:m,d:$0).transition(.opacity) }
@@ -214,6 +215,76 @@ private struct Menu: View {
             m.saved = nil
         }
         .sensoryFeedback(trigger:m.saved) { _,now in now == nil ? nil : .success }
+    }
+}
+/// The shop's halal certificate, and where checking it has got to.
+private struct Halal: View {
+    @ObservedObject var m: Store
+    @State private var edit = false
+    @State private var ask = false
+    // Kept after sending, so a refused number can be corrected.
+    @State private var number = ""
+    @State private var until = Date()
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        let old = m.shop?.halal, claim = m.shop?.claim
+        VStack(alignment:.leading,spacing:8) {
+            Text("Halal certificate").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if let old {
+                let ended = old.until < Date().formatted(Certificate.plain)
+                Text(ended ? "Expired on \(old.day)" : "✓ Halal certified until \(old.day)").bold().foregroundStyle(ended ? Color.sambal : Color.pandan)
+                Text(old.number).foregroundStyle(Color.muted)
+            }
+            if let claim {
+                let no = claim.refused == true
+                Text(no ? "We couldn’t confirm this one. Check the details and send it again." : "Being checked by Foodify").bold().foregroundStyle(no ? Color.sambal : Color.ink)
+                Text("\(claim.number) · until \(claim.day)").foregroundStyle(Color.muted)
+            }
+            if old == nil && claim == nil {
+                Text("In Malaysia, only certified restaurants can be called halal. Customers see it once we’ve checked your certificate.").foregroundStyle(Color.muted)
+            }
+            Quiet(label:claim != nil ? "Change details" : old != nil ? "Renew" : "Add certificate") {
+                if let claim { number = claim.number; until = (try? Date(claim.until,strategy:Certificate.plain)) ?? until }
+                edit = true
+            }.padding(.top,4)
+            HStack(spacing:12) {
+                if old != nil || claim != nil {
+                    Button { ask = true } label: { Text("Remove").foregroundStyle(Color.sambal).frame(minHeight:48).contentShape(Rectangle()) }.disabled(m.busy)
+                }
+                if m.saved == "halal" { Text("✓ Saved").bold().foregroundStyle(Color.pandan).transition(calm ? .opacity : .scale.combined(with:.opacity)) }
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .animation(calm ? .easeOut(duration:0.2) : Motion.pop,value:m.saved)
+        .sheet(isPresented:$edit) { HalalForm(number:$number,until:$until) { m.halal(.init(number:number,until:until.formatted(Certificate.plain))) } }
+        .alert("Remove your halal certificate?",isPresented:$ask) {
+            Button("Remove",role:.destructive) { m.halal(nil) }
+            Button("Keep it",role:.cancel) {}
+        } message: { Text("Customers stop seeing your shop as halal certified. To show it again, you’ll need another check.") }
+    }
+}
+struct HalalForm: View {
+    @Binding var number: String
+    @Binding var until: Date
+    let send: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        Page {
+            Title(title:"Halal certificate",detail:"Copy these from your JAKIM or state certificate.")
+            TextField("Certificate number",text:$number).autocorrectionDisabled()
+            #if os(iOS)
+                .textInputAutocapitalization(.characters)
+            #endif
+                .modifier(Entry())
+            DatePicker("Expiry date",selection:$until,in:Date()...Date().addingTimeInterval(3*365*86400),displayedComponents:.date).bold()
+        } controls: {
+            // Today is only the starting value, so sending needs a later date.
+            let ready = number.trimmingCharacters(in:.whitespaces).count > 2 && !Calendar.current.isDateInToday(until)
+            Big(label:"Send to check",enabled:ready) { send(); dismiss() }
+            Quiet(label:"Cancel") { dismiss() }
+        }
+        .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
+        .presentationDetents([.medium,.large])
     }
 }
 private struct Item: View {
@@ -236,6 +307,12 @@ private struct Item: View {
             Toggle(isOn:.init(get:{ !sold },set:{ m.sold(d,!$0) })) {
                 Text(sold ? "Sold out" : "Available").bold().foregroundStyle(sold ? Color.sambal : Color.pandan)
                     .frame(maxWidth:.infinity,alignment:.leading)
+            }.toggleStyle(.switch).tint(Color.pandan).frame(minHeight:48).disabled(m.busy)
+            Toggle(isOn:.init(get:{ d.veg == true },set:{ m.veg(d,$0) })) {
+                VStack(alignment:.leading) {
+                    Text("Vegetarian").bold()
+                    Text("No meat, poultry or seafood").font(.subheadline).foregroundStyle(Color.muted)
+                }.frame(maxWidth:.infinity,alignment:.leading)
             }.toggleStyle(.switch).tint(Color.pandan).frame(minHeight:48).disabled(m.busy)
             HStack(spacing:12) {
                 Quiet(label:"Change price") { edit = true }

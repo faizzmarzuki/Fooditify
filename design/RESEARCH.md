@@ -24,6 +24,7 @@ Not covered: ShopeeFood (no screenshots found), and no Malaysian users were inte
 | 54% would likely stop at an unexpected fee, 37% at a delivery fee | Fee in small text under the area | Fee beside the time on every card, free in green, and included in the bag bar |
 | Uber Eats, DoorDash: white pages, photo cards without boxes, a round + on the photo | Cream boxes, with buttons in a row below | Flat cards and rows, with + on the photo that opens into − 1 + |
 | 55% ordered within 15 minutes of deciding. Timing was shown without enough detail | Order button at the end of a long page, no time | Delivery or pickup first, then the arrival time. **Place order** and the total always in sight |
+| 6 in 10 Southeast Asians in Grab's survey have a dietary need. [Malaysian law](https://www.kpdn.gov.my/images/2023/aktaPeraturan/perintah-perihal-dagangan-takrif-halal-2011.pdf) lets food be called halal only with a JAKIM or state certificate | No dietary filters | Halal certified and Vegetarian filters. Halal shows only after an admin checks the certificate, with its number and expiry date |
 | Half of people chose add-ons and a third customised. Choices should show their price, say if they are required, avoid subpages, and be editable in the bag | No choices | One sheet with sizes, extras and a note. The total is on the button, and each bag line has **Change** |
 | Order histories were too sparse to recognise an order | Android listed text only | Shop photo on each order, as on iOS |
 
@@ -31,5 +32,4 @@ Kept: mango, the illustrations and the animations. Every app studied has its own
 
 ## Supported, but not built
 
-- **Halal and vegetarian filters.** 6 in 10 Southeast Asians in Grab's survey have a dietary need. Each shop has to supply this, and halal needs a certificate check, so it cannot be guessed from a menu.
 - **Review counts.** Uber Eats, foodpanda and DoorDash show how many ratings a score has. Foodify's sample scores have no count.

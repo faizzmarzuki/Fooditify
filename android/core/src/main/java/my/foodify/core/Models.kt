@@ -2,7 +2,7 @@ package my.foodify.core
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false,
+@Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false,val veg:Boolean=false,
     val sizes:List<Choice> = emptyList(),val extras:List<Choice> = emptyList()){
     val custom get()=sizes.isNotEmpty() || extras.isNotEmpty()
     /** The least it can cost. */
@@ -24,7 +24,14 @@ import kotlinx.serialization.Serializable
     val chosen get()=listOf(size).filter { it!="" }+extras
 }
 @Serializable data class Shop(val id:String,val name:String,val category:String,val area:String,val rating:String,
-    val mins:Int,val fee:Int,val items:List<Dish>,val closed:Boolean=false)
+    val mins:Int,val fee:Int,val items:List<Dish>,val closed:Boolean=false,
+    /** Checked by an admin. Customers only get it while it is valid. */
+    val halal:Certificate?=null,
+    /** Sent by the shop and not approved. Only the shop gets it. */
+    val claim:Certificate?=null)
+@Serializable data class Certificate(val number:String,val until:String,val refused:Boolean=false){
+    val day get()=java.time.LocalDate.parse(until).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+}
 @Serializable data class Order(val id:String,val shop:String,val status:String,val summary:String,val created:String,
     val qty:Map<String,Int>,val total:Int,val rating:Int,val pickup:Boolean,val picks:Map<String,Pick> = emptyMap(),
     val riderName:String?=null,

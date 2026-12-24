@@ -84,10 +84,12 @@ class MainActivity:ComponentActivity(){
             append("  ·  ${s.wait}")
         })
         Text(s.category+" · "+s.area,color=palette.muted)
+        if(s.halal!=null) Text("✓ Halal certified",color=palette.pandan,fontWeight=FontWeight.Bold)
     }
 }
 private fun delivery(fee:Int)=if(fee==0) "Free delivery" else rm(fee)+" delivery"
 private val Shop.wait get()="$mins–${mins+10} min"
+@Composable private fun Veg()=Text("Vegetarian",fontSize=14.sp,color=palette.pandan,fontWeight=FontWeight.Bold)
 /** A dish on the menu, or one line of the bag. */
 @Composable private fun DishRow(m:Store,s:Shop,i:Dish,line:Line?=null){
     val out=s.closed || i.sold
@@ -96,8 +98,10 @@ private val Shop.wait get()="$mins–${mins+10} min"
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Text(i.name,fontSize=17.sp,fontWeight=FontWeight.Bold)
             Text(if(line!=null) rm(line.unit) else if(i.sizes.isEmpty()) rm(i.price) else "From "+rm(i.from))
-            if(line==null) Text(i.detail,fontSize=14.sp,lineHeight=19.sp,color=palette.muted)
-            else {
+            if(line==null){
+                Text(i.detail,fontSize=14.sp,lineHeight=19.sp,color=palette.muted)
+                if(i.veg) Veg()
+            } else {
                 line.pick.chosen.forEach { Text(it,fontSize=14.sp,color=palette.muted) }
                 if(line.pick.note!="") Text("“${line.pick.note}”",fontSize=14.sp,color=palette.muted)
                 if(!out) Text("Change",fontSize=14.sp,fontWeight=FontWeight.Bold,textDecoration=TextDecoration.Underline)
@@ -147,6 +151,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
             Photo(i.id,Modifier.fillMaxWidth().height(180.dp).clip(Round))
             Heading(i.name)
             if(i.detail!="") Text(i.detail,color=palette.muted)
+            if(i.veg) Veg()
             if(i.sizes.isNotEmpty()){
                 Group("Size","Required")
                 i.sizes.forEach { o-> Option(o.name,rm(i.price+o.price),Modifier.selectable(size==o.name,role=Role.RadioButton){size=o.name}){ RadioButton(size==o.name,null) } }
@@ -215,7 +220,9 @@ private val Shop.wait get()="$mins–${mins+10} min"
 private data class Place(val page:Int,val shop:String?,val order:String?)
 
 /** A shop's page. The tapped photo grows into the header, which shrinks to a title bar on scroll. */
-@Composable private fun ShopPage(m:Store,s:Shop,photo:Modifier,above:Modifier){
+@Composable private fun ShopPage(m:Store,s:Shop,veg:Boolean,only:(Boolean)->Unit,photo:Modifier,above:Modifier){
+    val some=s.items.any { it.veg }
+    val dishes=if(veg && some) s.items.filter { it.veg } else s.items
     val list=rememberLazyListState()
     val tall=260.dp
     val start=with(LocalDensity.current){ (tall-130.dp).toPx() }
@@ -234,13 +241,15 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                         .background(palette.surface,RoundedCornerShape(topStart=26.dp,topEnd=26.dp)).padding(18.dp,18.dp,18.dp,0.dp),
                         verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Details(s)
+                        s.halal?.let { Text("Certificate ${it.number} · valid until ${it.day}",fontSize=14.sp,color=palette.muted) }
                         if(s.closed) Notice(R.drawable.shop_closed,"Paused for now","This restaurant isn’t taking orders. Check back soon.")
                         Heading("Menu")
+                        if(some && !s.items.all { it.veg }) FilterChip(veg,{only(!veg)},{Text("Vegetarian only")},shape=CircleShape)
                     }
                 }
             }
             if(s.items.isEmpty()) item { Notice(R.drawable.menu_empty,"No dishes yet","This restaurant is still setting up its menu.") }
-            itemsIndexed(s.items,key={_,i->i.id}){ n,i-> Column(Modifier.padding(horizontal=18.dp)){
+            itemsIndexed(dishes,key={_,i->i.id}){ n,i-> Column(Modifier.animateItem().padding(horizontal=18.dp)){
                 if(n>0) HorizontalDivider()
                 DishRow(m,s,i)
             } }
@@ -327,6 +336,8 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("All") }
     var free by rememberSaveable { mutableStateOf(false) }
+    var halal by rememberSaveable { mutableStateOf(false) }
+    var veg by rememberSaveable { mutableStateOf(false) }
     var fast by rememberSaveable { mutableStateOf(false) }
     var top by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -426,7 +437,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                 val shop=m.shops.find { it.id==place.shop }
                 val order=m.local.orders.find { it.id==place.order }
                 Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter){
-                if(shop!=null) ShopPage(m,shop,flying(shop.id),
+                if(shop!=null) ShopPage(m,shop,veg,{veg=it},flying(shop.id),
                     // Keeps the name and buttons over the flying photo, which is drawn above the page.
                     Modifier.renderInSharedTransitionScopeOverlay(zIndexInOverlay=1f).animateEnterExit(fadeIn(Motion.settle()),fadeOut(Motion.settle())))
                 else if(order!=null) Tracking(m,order){if(m.count>0){reorder=order;confirm=true}else m.replace(order)}
@@ -487,12 +498,14 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                     }
                                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                         FilterChip(free,{free=!free},{Text("Free delivery")},shape=CircleShape)
+                                        FilterChip(halal,{halal=!halal},{Text("Halal certified")},shape=CircleShape)
+                                        FilterChip(veg,{veg=!veg},{Text("Vegetarian")},shape=CircleShape)
                                         FilterChip(fast,{fast=!fast;top=false},{Text("Fastest")},shape=CircleShape)
                                         FilterChip(top,{top=!top;fast=false},{Text("Top rated")},shape=CircleShape)
                                     }
                                 }
                                 // Browsing only: a search or filter goes straight to its results.
-                                if(query.isEmpty() && category=="All" && !free && !fast && !top){
+                                if(query.isEmpty() && category=="All" && !free && !halal && !veg && !fast && !top){
                                     val again=m.local.orders.filter { it.status=="Completed" }.distinctBy { it.shop }
                                         .mapNotNull { o-> m.shops.find { it.id==o.shop && !it.closed }?.let { it to o } }
                                     if(again.isNotEmpty()) item {
@@ -516,7 +529,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                             } else item { TextButton({m.go(0)}){Text("‹ Explore",color=palette.ink)}; Heading("Saved places") }
                             val results=m.shops.filter { s->
                                 if(place.page==1) s.id in m.local.saved else
-                                    (!free || s.fee==0) && (category=="All" || category==s.category) &&
+                                    (!free || s.fee==0) && (!halal || s.halal!=null) && (!veg || s.items.any { it.veg && !it.sold }) && (category=="All" || category==s.category) &&
                                     (listOf(s.name,s.area,s.category)+s.items.map { it.name }).any { it.contains(query,true) }
                             }.sortedBy { if(place.page!=0) 0.0 else if(fast) it.mins.toDouble() else if(top) -it.rating.toDouble() else 0.0 }
                             if(m.shops.isEmpty()) item {
@@ -524,7 +537,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                                 Button({scope.launch { m.refresh() }},Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp)){Text("Try again")}
                             } else if(results.isEmpty()) item {
                                 if(place.page==1) Notice(R.drawable.saved_empty,"No saved places yet","Tap a heart to save a place.")
-                                else Notice(R.drawable.empty_bag,"No matches","Try another search or filter.")
+                                else Notice(R.drawable.empty_bag,"No matches",if(halal) "We only show halal restaurants whose certificate we’ve checked." else "Try another search or filter.")
                             }
                             itemsIndexed(results,key={_,s->s.id}) { n,s->
                                 Box(Modifier.animateItem().settle(n,settled).press { m.selected=s.id }){

@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -75,6 +75,30 @@ def add(db, shop, dish):
     require(not db.execute('SELECT 1 FROM photos WHERE id=?', (did,)).fetchone(), 'Invalid dish')
     shop['items'].append(dict(id=did, name=name, detail=detail, price=priced(dish['price'])))
     db.execute('INSERT INTO photos VALUES(?,?)', (did, photo))
+
+
+def today():
+    """The date in Malaysia, where certificates run out."""
+    return datetime.now(timezone(timedelta(hours=8))).date()
+
+
+def certificate(claim):
+    require(isinstance(claim, dict) and isinstance(claim['number'], str) and isinstance(claim['until'], str), 'Invalid certificate')
+    number = ' '.join(claim['number'].split())
+    require(re.fullmatch(r'[\w ./()-]{3,60}', number), 'Check the certificate number')
+    require(re.fullmatch(r'\d{4}-\d\d-\d\d', claim['until']), 'Check the expiry date')
+    left = date.fromisoformat(claim['until']) - today()
+    require(left.days >= 0, 'This certificate has expired')
+    require(left.days <= 3 * 366, 'Check the expiry date')
+    return dict(number=number, until=claim['until'])
+
+
+def shown(shop):
+    """A shop as customers see it. Only a checked certificate that is still valid may be called halal."""
+    seen = {k: v for k, v in shop.items() if k != 'claim'}
+    if seen.get('halal') and seen['halal']['until'] < today().isoformat():
+        del seen['halal']
+    return seen
 
 
 def choices(options, most):
@@ -220,7 +244,9 @@ def waiting(order, rider):
 
 def handle(db, route, key, body):
     if route == 'GET /menu':
-        return [json.loads(r[0]) for r in db.execute('SELECT data FROM shops ORDER BY rowid')]
+        seen = digest(key)
+        return [json.loads(data) if seen in (seller, digest(ADMIN)) else shown(json.loads(data))
+                for data, seller in db.execute('SELECT data,seller FROM shops ORDER BY rowid')]
     require(re.fullmatch('[a-zA-Z0-9_-]{32,128}', key), 'Access denied')
     owner = digest(key)
     admin = secrets.compare_digest(key, ADMIN)
@@ -276,7 +302,7 @@ def handle(db, route, key, body):
                 item = next((i for i in shop['items'] if i['id'] == body['item']), None)
                 require(item, 'This dish is no longer on your menu')
                 # Each is optional, so marking a dish sold out cannot undo a price changed elsewhere.
-                require(body.keys() & {'price', 'sold', 'sizes'}, 'Nothing to change')
+                require(body.keys() & {'price', 'sold', 'sizes', 'veg'}, 'Nothing to change')
                 if 'sizes' in body:
                     sizes, extras = choices(body['sizes'], 6), choices(body['extras'], 20)
                     require(len(sizes) != 1, 'Add a second size, or remove the only one')
@@ -286,6 +312,28 @@ def handle(db, route, key, body):
                 if 'sold' in body:
                     require(type(body['sold']) is bool, 'Choose available or sold out')
                     item['sold'] = body['sold']
+                if 'veg' in body:
+                    require(type(body['veg']) is bool, 'Choose vegetarian or not')
+                    item['veg'] = body['veg']
+            elif 'halal' in body:
+                # A new certificate waits for an admin. The old one keeps showing until then.
+                if body['halal'] is None:
+                    shop.pop('halal', None)
+                    shop.pop('claim', None)
+                else:
+                    shop['claim'] = certificate(body['halal'])
+            elif 'check' in body:
+                require(admin, 'Access denied')
+                claim = shop.get('claim') or {}
+                # The admin must be answering about the certificate the shop has sent now.
+                require(claim and all(claim[k] == body['check'][k] for k in ('number', 'until')),
+                        'The certificate changed. Refresh and check it again.')
+                require(type(body['ok']) is bool, 'Choose valid or not')
+                if body['ok']:
+                    shop['halal'] = certificate(claim)
+                    del shop['claim']
+                else:
+                    claim['refused'] = True
             else:
                 shop['closed'] = bool(body['closed'])
             db.execute('UPDATE shops SET data=? WHERE id=?', (json.dumps(shop), sid))

@@ -92,6 +92,11 @@ class Store(app:Application):AndroidViewModel(app) {
     fun open(on:Boolean)=act { shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);put("closed",!on) }.toString()) }
     fun price(d:Dish,sen:Int)=change(d.id){ put("item",d.id);put("price",sen) }
     fun sold(d:Dish,on:Boolean)=change(d.id){ put("item",d.id);put("sold",on) }
+    fun veg(d:Dish,on:Boolean)=change(d.id){ put("item",d.id);put("veg",on) }
+    /** Sends a certificate to be checked, or takes it away. */
+    fun halal(c:Certificate?)=change("halal"){
+        if(c==null) put("halal",JsonNull) else putJsonObject("halal"){ put("number",c.number);put("until",c.until) }
+    }
     fun options(o:Options)=change(o.dish){
         put("item",o.dish)
         put("sizes",api.json.encodeToJsonElement(o.sizes));put("extras",api.json.encodeToJsonElement(o.extras))

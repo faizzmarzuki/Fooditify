@@ -6,6 +6,8 @@ import unittest
 import uuid
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
 
@@ -324,3 +326,46 @@ class Orders(unittest.TestCase):
         self.assertEqual(self.call('shift', user=fresh)['name'], 'Aina')
         with self.assertRaises(ValueError):
             self.call('shift', user=made['token'])
+
+    def test_halal(self):
+        def shop(user=None):
+            return self.call('menu', user=user)[0]
+
+        def send(user=self.seller, **data):
+            return self.call('menu', dict(data, shop='burger'), user)
+
+        def until(days):
+            return (api.today() + timedelta(days=days)).isoformat()
+        first, second = dict(number='TEST 1-01', until=until(0)), dict(number='TEST 1-02', until=until(700))
+        for bad in (dict(first, until=until(-1)), dict(first, until=until(2000)), dict(first, until='soon'), dict(first, number='<b>')):
+            with self.assertRaises(ValueError):
+                send(halal=bad)
+        send(halal=first)
+        # Customers see nothing, and shops cannot approve themselves.
+        self.assertFalse(shop().keys() & {'halal', 'claim'})
+        self.assertEqual(shop(self.seller)['claim'], first)
+        self.assertNotIn('claim', shop(self.call('assign', dict(shop='pizza'), api.ADMIN)['token']))
+        with self.assertRaises(ValueError):
+            send(check=first, ok=True)
+        send(api.ADMIN, check=first, ok=True)
+        self.assertEqual(shop()['halal'], first)
+        # A renewal keeps the old one, and an answer about another certificate is refused.
+        send(halal=second)
+        self.assertEqual(shop()['halal'], first)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            send(api.ADMIN, check=first, ok=True)
+        send(api.ADMIN, check=second, ok=False)
+        self.assertTrue(shop(self.seller)['claim']['refused'])
+        self.assertEqual(shop()['halal'], first)
+        tomorrow = api.today() + timedelta(days=1)
+        with patch.object(api, 'today', lambda: tomorrow):
+            self.assertNotIn('halal', shop())
+            self.assertIn('halal', shop(self.seller))
+        send(halal=None)
+        self.assertFalse(shop(self.seller).keys() & {'halal', 'claim'})
+
+    def test_vegetarian(self):
+        shop = self.call('menu', dict(shop='burger', item='fries', veg=False), self.seller)
+        self.assertEqual((shop['items'][1]['veg'], shop['items'][1]['price']), (False, 650))
+        with self.assertRaises(ValueError):
+            self.call('menu', dict(shop='burger', item='fries', veg='yes'), self.seller)
