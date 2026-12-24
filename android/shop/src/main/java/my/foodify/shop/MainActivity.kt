@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -182,26 +183,102 @@ private val names=listOf("New","Cooking","Ready")
         return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Choices(m,d,o) } }
     } }
     m.hours?.let { return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Week(m,it) } } }
+    var sales by rememberSaveable { mutableStateOf(false) }
+    if(sales) return Box(modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ Sales(m){ sales=false } } }
     val list=rememberLazyGridState()
     LaunchedEffect(m.saved){
         if(m.saved==null) return@LaunchedEffect
         // Bring a new dish into view.
-        val at=dishes.indexOfFirst { it.id==m.saved }+3 // After the button, the hours and the certificate.
+        val at=dishes.indexOfFirst { it.id==m.saved }+4 // After the button, the shop photo, the hours and the certificate.
         withFrameNanos {}
-        if(at>2 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
+        if(at>3 && list.layoutInfo.visibleItemsInfo.none { it.index==at }) list.animateScrollToItem(at)
         delay(2500);m.saved=null
     }
     LazyVerticalGrid(GridCells.Adaptive(320.dp),modifier.fillMaxWidth(),list,contentPadding=PaddingValues(10.dp,8.dp,10.dp,24.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        item("add",{GridItemSpan(maxLineSpan)}){ Quiet("Add a dish",Modifier.fillMaxWidth()){ m.draft=Draft(java.util.UUID.randomUUID().toString()) } }
+        item("add",{GridItemSpan(maxLineSpan)}){ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Quiet("Sales",Modifier.weight(1f)){ sales=true }
+            Quiet("Add a dish",Modifier.weight(1f)){ m.draft=Draft(java.util.UUID.randomUUID().toString()) }
+        } }
+        item("cover",{GridItemSpan(maxLineSpan)}){ Cover(m) }
         item("hours",{GridItemSpan(maxLineSpan)}){ Hours(m) }
         item("halal",{GridItemSpan(maxLineSpan)}){ Halal(m) }
         if(dishes.isEmpty()) item("empty",{GridItemSpan(maxLineSpan)}){ Notice(R.drawable.menu_empty,"No dishes yet","Customers see each dish as soon as you add it.") }
         items(dishes,{it.id}){ Box(Modifier.animateItem()){ Item(m,it) } }
     }
 }
+private fun orders(n:Int)=if(n==1) "1 order" else "$n orders"
+@Composable private fun Sales(m:Store,back:()->Unit){
+    BackHandler(onBack=back)
+    // A finished order leaves the board, so count again then, and each minute so the day can change.
+    LaunchedEffect(m.tickets){ while(true){ m.count();delay(60000) } }
+    Page({ Quiet("Back to menu",Modifier.fillMaxWidth(),back) }){
+        Title("Sales","What customers paid for completed orders, including delivery.")
+        val week=m.sales
+        if(week==null){
+            if(m.offline) Notice(R.drawable.no_connection,"No connection","Your sales will show when you’re back online.")
+            else Text("Adding up your sales…",color=palette.muted)
+        } else {
+            Panel { Column(Modifier.semantics(mergeDescendants=true){}){
+                Text("Today",fontSize=19.sp,fontWeight=FontWeight.Bold)
+                Text(rm(week.last().total),fontSize=40.sp,fontWeight=FontWeight.ExtraBold,lineHeight=46.sp)
+                Text(orders(week.last().orders),color=palette.muted)
+            } }
+            if(week.all { it.orders==0 }) Notice(R.drawable.sales_empty,"No sales yet this week","An order counts once it’s handed over.")
+            else Panel {
+                Column(Modifier.semantics(mergeDescendants=true){}){
+                    Text("This week",fontSize=19.sp,fontWeight=FontWeight.Bold)
+                    Text(rm(week.sumOf { it.total })+"  ·  "+orders(week.sumOf { it.orders }),fontSize=17.sp)
+                }
+                val most=week.maxOf { it.total }.coerceAtLeast(1)
+                week.forEachIndexed { n,d-> Column(Modifier.fillMaxWidth().semantics(mergeDescendants=true){},verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    var grown by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit){ grown=true }
+                    val size by animateFloatAsState(if(grown) d.total.toFloat()/most else 0f,Motion.settle(),label="day")
+                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                        Text(if(n==week.lastIndex) days[n]+", today" else days[n],Modifier.padding(end=12.dp),fontWeight=if(n==week.lastIndex) FontWeight.Bold else null)
+                        Text(if(d.orders==0) "No orders" else rm(d.total)+"  ·  "+orders(d.orders),color=if(d.orders==0) palette.muted else palette.ink)
+                    }
+                    if(d.total>0) Box(Modifier.fillMaxWidth(size.coerceIn(.01f,1f)).height(10.dp).background(Mango,RoundedCornerShape(topEnd=4.dp,bottomEnd=4.dp)))
+                } }
+            }
+        }
+    }
+}
 @Composable private fun Saved(on:Boolean)=AnimatedVisibility(on,enter=scaleIn(Motion.pop())+fadeIn(),exit=fadeOut()){
     Text("✓ Saved",Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=palette.pandan,fontWeight=FontWeight.Bold)
+}
+@Composable private fun picker(use:(android.net.Uri)->Unit):()->Unit {
+    val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){ if(it!=null) use(it) }
+    return { choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+}
+/** The photo just chosen, else the one in use. */
+@Composable private fun Chosen(new:ByteArray?,old:String?,open:()->Unit){
+    val photo=remember(new){ new?.let { BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap() } }
+    AnimatedContent(photo,Modifier.fillMaxWidth().height(200.dp).clip(Round).background(palette.cream).clickable(onClickLabel="Choose a photo",onClick=open),
+        transitionSpec={ (scaleIn(Motion.settle(),.9f)+fadeIn()) togetherWith fadeOut() },label="photo"){
+        if(it!=null) Image(it,"Your photo",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        else if(old!=null) Photo(old,Modifier.fillMaxSize())
+        else Image(painterResource(R.drawable.menu_empty),null,Modifier.fillMaxSize().padding(12.dp))
+    }
+}
+/** The big photo customers see. A new one is shown here first, and only goes out when the shop says so. */
+@Composable private fun Cover(m:Store){
+    val shop=m.shop?:return
+    val new=m.cover
+    val open=picker { m.choose(it){ small-> m.cover=small } }
+    Panel {
+        Text("Shop photo",Modifier.semantics { heading() },fontSize=19.sp,fontWeight=FontWeight.Bold)
+        Text(if(new==null) "The big picture on the home screen and your page." else "Customers don’t see this one yet.",color=palette.muted)
+        Chosen(new,shop.art,open)
+        if(new!=null){
+            Big(if(m.busy) "Saving…" else "Use this photo",!m.busy){ m.cover(new) }
+            Quiet("Cancel",Modifier.fillMaxWidth()){ m.cover=null }
+        } else FlowRow(itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Quiet("Change photo",tap=open)
+            Saved(m.saved=="cover")
+        }
+    }
 }
 @Composable private fun Hours(m:Store){
     val hours=m.shop?.hours
@@ -353,8 +430,7 @@ private val names=listOf("New","Cooking","Ready")
         dismissButton={TextButton({ask=false}){Text("Keep it",color=palette.ink)}})
 }
 @Composable private fun NewDish(m:Store,d:Draft){
-    val choose=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){ if(it!=null) m.choose(it) }
-    val open={ choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val open=picker { m.choose(it){ small-> m.draft=m.draft?.copy(photo=small) } }
     BackHandler { m.draft=null }
     Page({
         if(d.old!=null) Big(if(m.busy) "Saving…" else "Save",!m.busy && d.name.isNotBlank() && (d.photo!=null || d.name!=d.old.name || d.detail!=d.old.detail)){ m.edit(d) }
@@ -362,14 +438,8 @@ private val names=listOf("New","Cooking","Ready")
         Quiet("Cancel",Modifier.fillMaxWidth()){ m.draft=null }
     }){
         Heading(if(d.old==null) "New dish" else "Edit dish")
-        val photo=remember(d.photo){ d.photo?.let { BitmapFactory.decodeByteArray(it,0,it.size).asImageBitmap() } }
-        AnimatedContent(photo,Modifier.fillMaxWidth().height(200.dp).clip(Round).background(palette.cream).clickable(onClickLabel="Choose a photo",onClick=open),
-            transitionSpec={ (scaleIn(Motion.settle(),.9f)+fadeIn()) togetherWith fadeOut() },label="photo"){
-            if(it!=null) Image(it,"Your photo",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-            else if(d.old!=null) Photo(d.old.art,Modifier.fillMaxSize())
-            else Image(painterResource(R.drawable.menu_empty),null,Modifier.fillMaxSize().padding(12.dp))
-        }
-        Quiet(if(photo==null && d.old==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),open)
+        Chosen(d.photo,d.old?.art,open)
+        Quiet(if(d.photo==null && d.old==null) "Choose a photo" else "Change photo",Modifier.fillMaxWidth(),open)
         Entry("Name",d.name,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(name=it.take(60)) }
         Entry("Description (optional)",d.detail,LocalTextStyle.current,KeyboardOptions(capitalization=KeyboardCapitalization.Sentences)){ m.draft=d.copy(detail=it.take(200)) }
         if(d.old==null) Sen("Price, for example 1250 for RM 12.50",d.sen){ m.draft=d.copy(sen=it) }

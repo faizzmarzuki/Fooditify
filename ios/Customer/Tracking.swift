@@ -31,7 +31,7 @@ extension Content {
                 }
                 VStack(alignment:.leading,spacing:12) {
                     HStack(spacing:12) {
-                        Photo(id:o.shop).frame(width:68,height:60).clipShape(RoundedRectangle(cornerRadius:15))
+                        Photo(id:shop?.art ?? o.shop).frame(width:68,height:60).clipShape(RoundedRectangle(cornerRadius:15))
                         VStack(alignment:.leading,spacing:4) {
                             Text(name).font(.headline)
                             Text("#\(o.id.prefix(8))").font(.caption)

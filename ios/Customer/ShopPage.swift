@@ -17,7 +17,7 @@ struct ShopPage<Heart: View, Rows: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing:0) {
-                Photo(id:shop.id)
+                Photo(id:shop.art)
                     .matchedGeometryEffect(id:calm ? "" : shop.id,in:photos)
                     .frame(height:tall)
                     .visualEffect { [calm] photo, g in

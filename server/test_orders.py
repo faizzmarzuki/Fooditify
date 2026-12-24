@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 import uuid
+import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -165,6 +166,56 @@ class Orders(unittest.TestCase):
         self.call('menu', dict(shop='burger', remove='fries'), self.seller)
         self.assertEqual(photos(), [])
 
+    def test_sales(self):
+        def add(created, total=1000, status='Completed', shop='burger'):
+            oid = str(uuid.uuid4())
+            order = dict(id=oid, shop=shop, status=status, total=total, created=created + '+00:00')
+            with closing(sqlite3.connect(api.DB)) as db, db:
+                db.execute('INSERT INTO orders VALUES(?,?,?,?,?)', (oid, 'x', shop, json.dumps(order), 'x'))
+
+        def at(text):
+            with patch.object(api, 'now', lambda: datetime.fromisoformat(text + '+08:00')):
+                return [(d['orders'], d['total']) for d in self.call('sales', user=self.seller)]
+        # 21 December 2026 is a Monday. Midnight in Malaysia is 16:00 the day before in UTC.
+        add('2026-12-20T15:59:59')  # Sunday, last week.
+        add('2026-12-20T16:00:00', 100)
+        add('2026-12-21T15:59:59', 20)
+        add('2026-12-21T16:00:00', 3000)
+        add('2026-12-23T04:00:00', 500)
+        for status in ('Received', 'Preparing', 'Ready', 'On the way', 'Cancelled'):
+            add('2026-12-23T04:00:00', status=status)
+        add('2026-12-23T04:00:00', shop='pizza')
+        self.assertEqual(at('2026-12-23T18:00'), [(2, 120), (1, 3000), (1, 500)])
+        self.assertEqual(at('2026-12-27T23:59'), [(2, 120), (1, 3000), (1, 500)] + [(0, 0)] * 4)
+        self.assertEqual(at('2026-12-28T00:00'), [(0, 0)])
+        for user in (self.user, api.ADMIN, self.rider()):
+            with self.subTest(user=user[:4]), self.assertRaises(ValueError):
+                self.call('sales', user=user)
+
+    def test_shop_photo(self):
+        def send(data, user=self.seller):
+            return self.call('menu', dict(shop='burger', photo=base64.b64encode(data).decode()), user)
+
+        def photos():
+            with closing(sqlite3.connect(api.DB)) as db:
+                return db.execute('SELECT id,data FROM photos').fetchall()
+        one, two = (b'\xff\xd8\xff' + bytes(n) for n in (5, 6))
+        rider, oid = self.rider(), self.cooking()
+        self.assertEqual(self.call('offers', user=rider)[0]['photo'], 'burger')
+        before = self.call('menu')
+        for bad in ((one, self.user), (one, rider), (b'<svg>',), (b'',), (one + bytes(500000),)):
+            with self.subTest(bad=bad[0][:5]), self.assertRaises(ValueError):
+                send(*bad)
+        self.assertEqual((self.call('menu'), photos()), (before, []))
+        first = send(one)['photo']
+        second = send(two)['photo']
+        self.assertNotEqual(first, second)
+        self.assertEqual(photos(), [(second, two)])
+        self.assertEqual(self.call('menu')[0], dict(before[0], photo=second))  # Nothing else changed.
+        self.assertEqual(self.call('offers', user=rider)[0]['photo'], second)
+        self.assertEqual(self.call('accept', dict(id=oid), rider)['photo'], second)
+        self.assertEqual(self.call('orders', user=rider)[0]['photo'], second)
+
     def test_options(self):
         menu = dict(shop='burger', item='burger', sizes=[dict(name=' Single ', price=0), dict(name='Double', price=600)],
                     extras=[dict(name='Cheese', price=200), dict(name='Egg', price=150)])
@@ -197,7 +248,8 @@ class Orders(unittest.TestCase):
         ticket = self.call('orders', user=self.seller)[0]['lines']
         self.assertEqual((len(ticket), ticket[0]['note']), (3, note))
         self.assertEqual(self.call('orders', order)['id'], placed['id'])  # A retry.
-        self.assertNotIn(note, str(api.view(None, dict(placed, status='Ready'), 'rider')))
+        with closing(sqlite3.connect(api.DB)) as db:
+            self.assertNotIn(note, str(api.view(db, dict(placed, status='Ready'), 'rider')))
 
     def test_shop_answers(self):
         self.call('orders', self.order)

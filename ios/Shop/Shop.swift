@@ -185,6 +185,7 @@ private struct Tab: View {
 
 private struct Menu: View {
     @ObservedObject var m: Store
+    @State private var sales = false
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
         let dishes = m.shop?.items ?? []
@@ -192,11 +193,16 @@ private struct Menu: View {
             if m.draft != nil { NewDish(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else if let o = m.options, let d = dishes.first(where:{ $0.id == o.dish }) { Choices(m:m,d:d).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else if m.hours != nil { Week(m:m).frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
+            else if sales { Sales(m:m) { sales = false }.frame(maxWidth:650).frame(maxWidth:.infinity).transition(.opacity) }
             else {
                 ScrollViewReader { page in
                     ScrollView {
                         VStack(spacing:12) {
-                            Quiet(label:"Add a dish") { m.draft = Draft() }
+                            HStack(spacing:8) {
+                                Quiet(label:"Sales") { sales = true }
+                                Quiet(label:"Add a dish") { m.draft = Draft() }
+                            }
+                            Cover(m:m)
                             Hours(m:m)
                             Halal(m:m)
                             if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
@@ -210,13 +216,125 @@ private struct Menu: View {
                 }.transition(.opacity)
             }
         }
-        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil || m.hours != nil)
+        .animation(.easeOut(duration:0.2),value:m.draft != nil || m.options != nil || m.hours != nil || sales)
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:dishes.map(\.id))
         .task(id:m.saved) {
             guard m.saved != nil, (try? await Task.sleep(for:.seconds(2.5))) != nil else { return }
             m.saved = nil
         }
         .sensoryFeedback(trigger:m.saved) { _,now in now == nil ? nil : .success }
+    }
+}
+private struct Sales: View {
+    @ObservedObject var m: Store
+    let back: () -> Void
+    @State private var grown = false
+    @Environment(\.accessibilityReduceMotion) private var calm
+    private func orders(_ n: Int) -> String { n == 1 ? "1 order" : "\(n) orders" }
+    var body: some View {
+        Page {
+            Title(title:"Sales",detail:"What customers paid for completed orders, including delivery.")
+            if let week = m.sales, let today = week.last {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Today").font(.title3.bold())
+                    Text(rm(today.total)).font(.system(.largeTitle,weight:.heavy)).contentTransition(.numericText())
+                    Text(orders(today.orders)).foregroundStyle(Color.muted)
+                }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine).panel()
+                if week.allSatisfy({ $0.orders == 0 }) {
+                    Notice(art:"sales-empty",title:"No sales yet this week",detail:"An order counts once it’s handed over.")
+                } else { chart(week) }
+            } else if m.offline {
+                Notice(art:"no-connection",title:"No connection",detail:"Your sales will show when you’re back online.")
+            } else { Text("Adding up your sales…").foregroundStyle(Color.muted) }
+        } controls: { Quiet(label:"Back to menu",tap:back) }
+        .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:m.sales)
+        // A finished order leaves the board, so count again then, and each minute so the day can change.
+        .task(id:m.tickets) {
+            while !Task.isCancelled { await m.count(); try? await Task.sleep(for:.seconds(60)) }
+        }
+    }
+    private func chart(_ week: [Day]) -> some View {
+        let most = max(week.map(\.total).max() ?? 1,1)
+        return VStack(alignment:.leading,spacing:14) {
+            VStack(alignment:.leading,spacing:4) {
+                Text("This week").font(.title3.bold())
+                Text(rm(week.map(\.total).reduce(0,+))+"  ·  "+orders(week.map(\.orders).reduce(0,+)))
+            }.accessibilityElement(children:.combine)
+            ForEach(Array(week.enumerated()),id:\.offset) { n,day in
+                let today = n == week.count-1
+                let name = Text(today ? days[n]+", today" : days[n]).fontWeight(today ? .bold : .regular)
+                let sold = Text(day.orders == 0 ? "No orders" : rm(day.total)+"  ·  "+orders(day.orders)).foregroundStyle(day.orders == 0 ? Color.muted : Color.ink)
+                VStack(alignment:.leading,spacing:6) {
+                    // The amount drops to a second line when the text is large.
+                    ViewThatFits(in:.horizontal) {
+                        HStack { name; Spacer(); sold }
+                        VStack(alignment:.leading) { name; sold }
+                    }
+                    if day.total > 0 {
+                        GeometryReader { g in
+                            UnevenRoundedRectangle(bottomTrailingRadius:4,topTrailingRadius:4).fill(Color.mango)
+                                .frame(width:g.size.width*(grown || calm ? max(CGFloat(day.total)/CGFloat(most),0.01) : 0.01))
+                        }.frame(height:10)
+                    }
+                }.accessibilityElement(children:.combine)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .onAppear { withAnimation(Motion.settle) { grown = true } }
+    }
+}
+/// The photo just chosen, else the one in use.
+private struct Chosen: View {
+    let new: Data?, old: String?
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        ZStack {
+            Color.cream
+            if let photo = new.flatMap({ NativeImage(data:$0) }) {
+                GeometryReader { g in
+                    #if os(macOS)
+                    let image = Image(nsImage:photo)
+                    #else
+                    let image = Image(uiImage:photo)
+                    #endif
+                    image.resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()
+                }.transition(calm ? .opacity : .scale(scale:0.9).combined(with:.opacity))
+            } else if let old { Photo(id:old) }
+            else { Art(name:"menu-empty").padding(12) }
+        }.frame(height:200).clipShape(RoundedRectangle(cornerRadius:20)).accessibilityHidden(true)
+    }
+}
+/// The big photo customers see. A new one is shown here first, and only goes out when the shop says so.
+private struct Cover: View {
+    @ObservedObject var m: Store
+    @State private var pick: PhotosPickerItem?
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            VStack(alignment:.leading,spacing:4) {
+                Text("Shop photo").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text(m.cover == nil ? "The big picture on the home screen and your page." : "Customers don’t see this one yet.").foregroundStyle(Color.muted)
+            }
+            Chosen(new:m.cover,old:m.shop?.art)
+            if let new = m.cover {
+                Big(label:m.busy ? "Saving…" : "Use this photo",enabled:!m.busy) { m.cover(new) }
+                Quiet(label:"Cancel") { m.cover = nil }
+            } else {
+                PhotosPicker(selection:$pick,matching:.images) {
+                    Text("Change photo").fontWeight(.semibold).frame(maxWidth:.infinity,minHeight:52)
+                        .overlay { Capsule().stroke(Color.muted,lineWidth:1) }.contentShape(Rectangle())
+                }.buttonStyle(Press())
+                if m.saved == "cover" { Text("✓ Saved").bold().foregroundStyle(Color.pandan).transition(calm ? .opacity : .scale.combined(with:.opacity)) }
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).panel()
+        .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:m.cover)
+        .animation(calm ? .easeOut(duration:0.2) : Motion.pop,value:m.saved)
+        .task(id:pick) {
+            guard let chosen = pick else { return }
+            await m.choose(try? await chosen.loadTransferable(type:Data.self)) { m.cover = $0 }
+            pick = nil // So the same photo can be chosen again.
+        }
     }
 }
 private struct Hours: View {
@@ -452,25 +570,12 @@ private struct NewDish: View {
         .init(get:{ m.draft?[keyPath:key] ?? none },set:{ m.draft?[keyPath:key] = $0 })
     }
     var body: some View {
-        let photo = m.draft?.photo.flatMap { NativeImage(data:$0) }, old = m.draft?.old
+        let photo = m.draft?.photo, old = m.draft?.old
         Page {
             Text(old == nil ? "New dish" : "Edit dish").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             PhotosPicker(selection:$pick,matching:.images) {
                 VStack(spacing:12) {
-                    ZStack {
-                        Color.cream
-                        if let photo {
-                            GeometryReader { g in
-                                #if os(macOS)
-                                let image = Image(nsImage:photo)
-                                #else
-                                let image = Image(uiImage:photo)
-                                #endif
-                                image.resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()
-                            }.transition(calm ? .opacity : .scale(scale:0.9).combined(with:.opacity))
-                        } else if let old { Photo(id:old.art) }
-                        else { Art(name:"menu-empty").padding(12) }
-                    }.frame(height:200).clipShape(RoundedRectangle(cornerRadius:20)).accessibilityHidden(true)
+                    Chosen(new:photo,old:old?.art)
                     Text(photo == nil && old == nil ? "Choose a photo" : "Change photo").fontWeight(.semibold).frame(maxWidth:.infinity,minHeight:52)
                         .overlay { Capsule().stroke(Color.muted,lineWidth:1) }
                 }.contentShape(Rectangle())
@@ -492,7 +597,7 @@ private struct NewDish: View {
             Quiet(label:"Cancel") { m.draft = nil }
         }
         .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:m.draft?.photo)
-        .task(id:pick) { if let pick { await m.choose(try? await pick.loadTransferable(type:Data.self)) } }
+        .task(id:pick) { if let pick { await m.choose(try? await pick.loadTransferable(type:Data.self)) { m.draft?.photo = $0 } } }
     }
 }
 /// Digits fill in from the right, as on a card machine, so there is no decimal point to get wrong.

@@ -207,7 +207,7 @@ struct Content: View {
     func reorderCard(_ s:Shop,_ o:Order) -> some View {
         Button { again(o) } label: {
             VStack(alignment:.leading,spacing:2) {
-                Photo(id:s.id).frame(width:230,height:112).clipShape(RoundedRectangle(cornerRadius:20)).padding(.bottom,6)
+                Photo(id:s.art).frame(width:230,height:112).clipShape(RoundedRectangle(cornerRadius:20)).padding(.bottom,6)
                 Text(s.name).font(.headline).lineLimit(1)
                 Text(o.summary).font(.subheadline).foregroundStyle(Color.muted).lineLimit(1)
                 Text(wait(s)+"  ·  "+delivery(s.fee)).font(.subheadline)
@@ -285,7 +285,7 @@ struct Content: View {
                 VStack(alignment:.leading,spacing:0) {
                     Group {
                         // The shop page takes the photo while it is open.
-                        if m.selected == s.id && !calm { Color.clear } else { Photo(id:s.id).matchedGeometryEffect(id:s.id,in:photos) }
+                        if m.selected == s.id && !calm { Color.clear } else { Photo(id:s.art).matchedGeometryEffect(id:s.id,in:photos) }
                     }.frame(height:168).clipShape(RoundedRectangle(cornerRadius:20))
                     details(s).padding(.top,8).padding(.bottom,6)
                 }
@@ -424,7 +424,7 @@ struct Content: View {
         ForEach(m.local.orders) { o in
             VStack(alignment:.leading,spacing:12) {
                 HStack(spacing:12) {
-                    Photo(id:o.shop).frame(width:68,height:60).clipShape(RoundedRectangle(cornerRadius:15))
+                    Photo(id:m.shops.first { $0.id == o.shop }?.art ?? o.shop).frame(width:68,height:60).clipShape(RoundedRectangle(cornerRadius:15))
                     VStack(alignment:.leading,spacing:6) {
                         Text(m.shops.first { $0.id == o.shop }?.name ?? o.shop).font(.headline)
                         Text("#\(o.id.prefix(8)) · \(o.created.prefix(10))").font(.caption)

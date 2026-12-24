@@ -16,6 +16,8 @@ struct Ticket: Codable, Identifiable, Equatable {
     var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
 }
 
+/// What one day sold: completed orders, and what customers paid for them.
+struct Day: Codable, Equatable { let orders, total: Int }
 /// One line of a ticket.
 struct Cook: Codable, Equatable { let qty: Int, name: String, chosen: [String], note: String }
 /// A dish's sizes and extras while they are being changed. Each row keeps its id, so removing one cannot mix up the others.
@@ -37,7 +39,9 @@ struct Draft {
     // shortcut: the key sits in app preferences, move it to Keychain with phone sign-in (milestone step 5)
     @Published private(set) var key: String { didSet { box.set(key,forKey:"key") } }
     @Published private(set) var shop: Shop?
-    @Published private var tickets: [Ticket] = []
+    @Published private(set) var tickets: [Ticket] = []
+    /// This week from Monday to today, or null before the first answer.
+    @Published private(set) var sales: [Day]?
     /// False until the first answer, so the board never claims there are no orders before it knows.
     @Published private(set) var loaded = false
     /// The prep time used last, offered first on the next order.
@@ -52,6 +56,8 @@ struct Draft {
     /// Kept here so an order can be answered halfway through writing a dish.
     @Published var draft: Draft?
     @Published var options: Options?
+    /// A new shop photo that customers don't see yet.
+    @Published var cover: Data?
     /// Opening hours while they are being changed.
     @Published var hours: [[String]?]?
     private let seed: [Shop]
@@ -93,7 +99,7 @@ struct Draft {
     }
     func signOut(_ why: String? = nil) {
         revision += 1
-        key = ""; draft = nil; options = nil; hours = nil; tickets = []; loaded = false; seen = ""; offline = false
+        key = ""; draft = nil; options = nil; hours = nil; cover = nil; sales = nil; tickets = []; loaded = false; seen = ""; offline = false
         box.removeObject(forKey:"shop")
         error = why
     }
@@ -121,6 +127,7 @@ struct Draft {
         fields["photo"] = d.photo?.base64EncodedString()
         change(d.id,fields)
     }
+    func cover(_ photo: Data) { change("cover",["photo":photo.base64EncodedString()]) }
     private func change(_ done: String?,_ fields: [String:Any]) {
         act { [self] in
             saved = nil
@@ -129,11 +136,12 @@ struct Draft {
             if draft?.id == done { draft = nil }
             if options?.dish == done { options = nil }
             if done == "hours" { hours = nil }
+            if done == "cover" { cover = nil }
         }
     }
-    func choose(_ photo: Data?) async {
+    func choose(_ photo: Data?,_ use: (Data) -> Void) async {
         let small = await Task.detached { photo.flatMap(shrink) }.value
-        if let small { draft?.photo = small } else { fail("That photo couldn’t be opened. Choose another one.") }
+        if let small { use(small) } else { fail("That photo couldn’t be opened. Choose another one.") }
     }
     func accept(_ t: Ticket,_ mins: Int) {
         box.set(mins,forKey:"mins")
@@ -165,6 +173,11 @@ struct Draft {
         }
     }
 
+    /// Keeps the last answer when this one fails. The board already says when there is no connection.
+    func count() async {
+        let mine = key
+        if let week: [Day] = try? await api.request("sales"), key == mine { sales = week }
+    }
     /// Keeps the board live while the app is on screen.
     func watch() async {
         while !Task.isCancelled {
@@ -201,7 +214,7 @@ struct Draft {
 /// Small enough to load fast. Saving it again also drops the place the photo was taken.
 func shrink(_ photo: Data) -> Data? {
     let size = [kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,
-                kCGImageSourceThumbnailMaxPixelSize:800] as CFDictionary
+                kCGImageSourceThumbnailMaxPixelSize:1000] as CFDictionary
     let out = NSMutableData()
     guard let source = CGImageSourceCreateWithData(photo as CFData,nil),
           let image = CGImageSourceCreateThumbnailAtIndex(source,0,size),

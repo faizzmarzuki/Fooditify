@@ -24,6 +24,9 @@ import java.io.ByteArrayOutputStream
     val placed get()=java.time.OffsetDateTime.parse(created).toEpochSecond()
 }
 
+/** What one day sold: completed orders, and what customers paid for them. */
+@Serializable data class Day(val orders:Int,val total:Int)
+
 /** One line of a ticket. */
 @Serializable data class Cook(val qty:Int,val name:String,val chosen:List<String> = emptyList(),val note:String="")
 /** A dish's sizes and extras while they are being changed. */
@@ -44,7 +47,11 @@ class Store(app:Application):AndroidViewModel(app) {
     private val seed=api.json.decodeFromString<List<Shop>>(app.assets.open("menu.json").bufferedReader().use { it.readText() })
     var shop by mutableStateOf(seed.find { it.id==prefs.getString("shop",null) })
         private set
-    private var tickets by mutableStateOf(emptyList<Ticket>())
+    var tickets by mutableStateOf(emptyList<Ticket>())
+        private set
+    /** This week from Monday to today, or null before the first answer. */
+    var sales by mutableStateOf<List<Day>?>(null)
+        private set
     val fresh get()=tickets.filter { it.status=="Received" }.sortedBy { it.placed }
     val cooking get()=tickets.filter { it.status=="Preparing" }.sortedBy { it.due?:it.placed }
     /** Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected. */
@@ -67,6 +74,8 @@ class Store(app:Application):AndroidViewModel(app) {
     /** Kept here so an order can be answered halfway through writing a dish. */
     var draft by mutableStateOf<Draft?>(null)
     var options by mutableStateOf<Options?>(null)
+    /** A new shop photo that customers don't see yet. */
+    var cover by mutableStateOf<ByteArray?>(null)
     /** Opening hours while they are being changed. */
     var hours by mutableStateOf<List<List<String>?>?>(null)
     private var revision=0
@@ -89,7 +98,7 @@ class Store(app:Application):AndroidViewModel(app) {
     fun signOut(why:String?=null){
         revision++
         prefs.edit().remove("key").remove("shop").apply()
-        key="";draft=null;options=null;hours=null;tickets=emptyList();loaded=false;seen="";offline=false
+        key="";draft=null;options=null;hours=null;cover=null;sales=null;tickets=emptyList();loaded=false;seen="";offline=false
         error=why
     }
     fun open(on:Boolean)=act { shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);put("closed",!on) }.toString()) }
@@ -118,6 +127,7 @@ class Store(app:Application):AndroidViewModel(app) {
         put("item",d.id);put("name",d.name);put("detail",d.detail)
         d.photo?.let { put("photo",java.util.Base64.getEncoder().encodeToString(it)) }
     }
+    fun cover(photo:ByteArray)=change("cover"){ put("photo",java.util.Base64.getEncoder().encodeToString(photo)) }
     private fun change(done:String?,what:JsonObjectBuilder.()->Unit)=act {
         saved=null
         shop=api.request("menu",buildJsonObject { put("shop",shop!!.id);what() }.toString())
@@ -125,12 +135,12 @@ class Store(app:Application):AndroidViewModel(app) {
         if(draft?.id==done) draft=null
         if(options?.dish==done) options=null
         if(done=="hours") hours=null
+        if(done=="cover") cover=null
     }
-    fun choose(photo:Uri){
+    fun choose(photo:Uri,use:(ByteArray)->Unit){
         viewModelScope.launch {
             try {
-                val small=withContext(Dispatchers.IO){ shrink(photo) }
-                draft=draft?.copy(photo=small)
+                use(withContext(Dispatchers.IO){ shrink(photo) })
             } catch(e:CancellationException){ throw e }
             catch(_:Exception){ fail("That photo couldn’t be opened. Choose another one.") }
         }
@@ -138,7 +148,7 @@ class Store(app:Application):AndroidViewModel(app) {
     /** Small enough to load fast. Saving it again also drops the place the photo was taken. */
     private fun shrink(photo:Uri):ByteArray{
         val files=getApplication<Application>().contentResolver
-        fun part(w:Int,h:Int)=minOf(1f,800f/maxOf(w,h)).let { maxOf(1,(w*it).toInt()) to maxOf(1,(h*it).toInt()) }
+        fun part(w:Int,h:Int)=minOf(1f,1000f/maxOf(w,h)).let { maxOf(1,(w*it).toInt()) to maxOf(1,(h*it).toInt()) }
         val image=if(Build.VERSION.SDK_INT>=28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(files,photo)){ d,info,_->
             d.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
             part(info.size.width,info.size.height).let { (w,h)-> d.setTargetSize(w,h) }
@@ -177,6 +187,12 @@ class Store(app:Application):AndroidViewModel(app) {
         }
     }
 
+    /** Keeps the last answer when this one fails. The board already says when there is no connection. */
+    suspend fun count(){
+        val mine=key
+        try { api.request<List<Day>>("sales").let { if(key==mine) sales=it } }
+        catch(e:CancellationException){ throw e } catch(_:Exception){}
+    }
     /** Keeps the board live while the app is on screen. */
     suspend fun watch(){
         while(true){

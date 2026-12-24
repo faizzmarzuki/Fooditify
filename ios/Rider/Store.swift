@@ -3,12 +3,12 @@ import CoreLocation
 import UserNotifications
 
 struct Shift: Codable, Equatable { let name: String; let online: Bool }
-struct Offer: Codable, Identifiable, Equatable { let id, shop, status, summary: String }
+struct Offer: Codable, Identifiable, Equatable { let id, shop, status, summary: String; var photo: String? }
 /// A delivery this rider accepted. Customer details are gone once it is completed.
 struct Trip: Codable, Identifiable, Equatable {
     let id, shop, status, summary: String
     let total: Int
-    var name: String?, phone: String?, address: String?, note: String?
+    var name: String?, phone: String?, address: String?, note: String?, photo: String?
     var carrying: Bool { status == "On the way" }
 }
 

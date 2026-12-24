@@ -73,7 +73,7 @@ import kotlin.math.*
         }
         Panel {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Photo(o.shop,Modifier.size(68.dp,60.dp).clip(RoundedCornerShape(15.dp)))
+                Photo(shop?.art?:o.shop,Modifier.size(68.dp,60.dp).clip(RoundedCornerShape(15.dp)))
                 Column {
                     Text(name,fontWeight=FontWeight.Bold)
                     Text("#"+o.id.take(8),fontSize=13.sp)

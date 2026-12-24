@@ -137,6 +137,20 @@ def certificate(claim):
     return dict(number=number, until=claim['until'])
 
 
+def repaint(db, thing, data):
+    """Give a dish or a shop a new photo. Apps keep a photo for good, so a new one gets a new id."""
+    photo = picture(data)
+    db.execute('DELETE FROM photos WHERE id=?', (thing.get('photo', thing['id']),))
+    thing['photo'] = secrets.token_hex(16)
+    db.execute('INSERT INTO photos VALUES(?,?)', (thing['photo'], photo))
+
+
+def front(db, sid):
+    """The shop's photo for riders, whose app has no live menu."""
+    shop = json.loads(db.execute('SELECT data FROM shops WHERE id=?', (sid,)).fetchone()[0])
+    return shop.get('photo', sid)
+
+
 def shown(shop, staff=False):
     """A shop as customers or its staff see it. Customers only see a halal certificate that is checked and still valid."""
     seen = dict(shop)
@@ -218,6 +232,20 @@ def checkout(body, shop):
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
 
+def sales(db, sid):
+    """Completed orders for each day of this week, from Monday to today. An order counts on the Malaysian day it was placed."""
+    monday = now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now().weekday())
+    days = [dict(orders=0, total=0) for _ in range(now().weekday() + 1)]
+    for row in db.execute("SELECT data FROM orders WHERE shop=? AND json_extract(data,'$.status')='Completed'"
+                          " AND json_extract(data,'$.created')>=?",
+                          (sid, monday.astimezone(timezone.utc).isoformat(timespec='seconds'))):
+        order = json.loads(row[0])
+        day = days[min((datetime.fromisoformat(order['created']) - monday).days, len(days) - 1)]
+        day['orders'] += 1
+        day['total'] += order['total']
+    return days
+
+
 def view(db, order, role):
     """The parts of an order this role may see."""
     seen = dict(order)
@@ -226,6 +254,7 @@ def view(db, order, role):
         # The shop shows the code; the rider types it in to prove they are at the counter.
         seen.pop('code', None)
     if role == 'rider':
+        seen['photo'] = front(db, order['shop'])
         # Notes are for the kitchen.
         seen.pop('lines', None)
         seen.pop('picks', None)
@@ -271,7 +300,7 @@ def ride(db, route, rider, body):
         return me
     if route == 'GET /offers':
         # No customer details until the rider accepts.
-        return [{k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}
+        return [dict({k: o[k] for k in ('id', 'shop', 'status', 'summary', 'created')}, photo=front(db, o['shop']))
                 for o in (json.loads(r[0]) for r in db.execute('SELECT data FROM orders ORDER BY rowid'))
                 if waiting(o, rider)] if me['online'] else []
     require(route == 'POST /accept', 'Access denied')
@@ -312,6 +341,9 @@ def handle(db, route, key, body):
     if route == 'GET /staff':
         require(staff, 'Invalid staff key')
         return dict(admin=admin, shop='' if admin else seller[0])
+    if route == 'GET /sales':
+        require(seller, 'Access denied')
+        return sales(db, seller[0])
     if route == 'GET /orders':
         clause, args = ('', ()) if admin else (
             (' WHERE shop=?', seller) if seller else (' WHERE owner=?', (owner,)))
@@ -356,11 +388,7 @@ def handle(db, route, key, body):
                 if 'name' in body:
                     item.update(words(shop, body, item['id']))
                     if 'photo' in body:
-                        # Apps keep a photo for good, so a new one gets a new id.
-                        photo = picture(body['photo'])
-                        db.execute('DELETE FROM photos WHERE id=?', (item.get('photo', item['id']),))
-                        item['photo'] = secrets.token_hex(16)
-                        db.execute('INSERT INTO photos VALUES(?,?)', (item['photo'], photo))
+                        repaint(db, item, body['photo'])
                 if 'sizes' in body:
                     sizes, extras = choices(body['sizes'], 6), choices(body['extras'], 20)
                     require(len(sizes) != 1, 'Add a second size, or remove the only one')
@@ -373,6 +401,8 @@ def handle(db, route, key, body):
                 if 'veg' in body:
                     require(type(body['veg']) is bool, 'Choose vegetarian or not')
                     item['veg'] = body['veg']
+            elif 'photo' in body:
+                repaint(db, shop, body['photo'])
             elif 'halal' in body:
                 # A new certificate waits for an admin. The old one keeps showing until then.
                 if body['halal'] is None:

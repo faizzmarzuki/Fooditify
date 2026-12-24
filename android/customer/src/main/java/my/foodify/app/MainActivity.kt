@@ -193,7 +193,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
 /** Something the customer finished before, ready to go back in the bag. */
 @Composable private fun Again(s:Shop,o:Order,tap:()->Unit){
     Column(Modifier.width(230.dp).press(tap).semantics(mergeDescendants=true){role=Role.Button},verticalArrangement=Arrangement.spacedBy(2.dp)){
-        Photo(s.id,Modifier.fillMaxWidth().height(112.dp).clip(Round))
+        Photo(s.art,Modifier.fillMaxWidth().height(112.dp).clip(Round))
         Text(s.name,Modifier.padding(top=6.dp),fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(o.summary,fontSize=14.sp,color=palette.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(s.wait+"  ·  "+delivery(s.fee),fontSize=14.sp)
@@ -235,7 +235,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
         LazyColumn(state=list,contentPadding=PaddingValues(bottom=18.dp)){
             item {
                 Box {
-                    Photo(s.id,Modifier.graphicsLayer { if(list.firstVisibleItemIndex==0) translationY=list.firstVisibleItemScrollOffset/2f }
+                    Photo(s.art,Modifier.graphicsLayer { if(list.firstVisibleItemIndex==0) translationY=list.firstVisibleItemScrollOffset/2f }
                         .then(photo).fillMaxWidth().height(tall))
                     Column(Modifier.padding(top=tall-26.dp).then(above).fillMaxWidth()
                         .background(palette.surface,RoundedCornerShape(topStart=26.dp,topEnd=26.dp)).padding(18.dp,18.dp,18.dp,0.dp),
@@ -318,7 +318,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
 @Composable private fun OrderCard(m:Store,o:Order,reorder:()->Unit){
     Panel {
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-            Photo(o.shop,Modifier.size(68.dp,60.dp).clip(RoundedCornerShape(15.dp)))
+            Photo(m.shops.find { it.id==o.shop }?.art?:o.shop,Modifier.size(68.dp,60.dp).clip(RoundedCornerShape(15.dp)))
             Column {
                 Text(m.shops.find { it.id==o.shop }?.name?:o.shop,fontWeight=FontWeight.Bold)
                 Text("#"+o.id.take(8)+" · "+o.created.take(10),fontSize=13.sp)
@@ -549,7 +549,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?)
                             itemsIndexed(results,key={_,s->s.id}) { n,s->
                                 Box(Modifier.animateItem().settle(n,settled).press { m.selected=s.id }){
                                     Column {
-                                        Photo(s.id,flying(s.id).fillMaxWidth().height(168.dp).clip(Round))
+                                        Photo(s.art,flying(s.id).fillMaxWidth().height(168.dp).clip(Round))
                                         Details(s,Modifier.padding(top=8.dp,bottom=6.dp))
                                     }
                                     Box(Modifier.align(Alignment.TopEnd).padding(8.dp)){Heart(m,s)}

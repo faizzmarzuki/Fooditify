@@ -34,7 +34,10 @@ import kotlinx.serialization.Serializable
     /** Monday to Sunday: when each day opens and closes, or null on a day off. Without hours it is open unless paused. */
     val hours:List<List<String>?>?=null,
     /** When it next opens. Only sent while its hours say it is closed. */
-    val shut:String?=null){
+    val shut:String?=null,
+    /** The shop's own photo. Without one it uses the photo that ships with the app. */
+    val photo:String?=null){
+    val art get()=photo?:id
     /** Why nobody can order now. */
     val away get()=if(closed) "Paused" else shut?.let { "Closed  ·  $it" }
 }

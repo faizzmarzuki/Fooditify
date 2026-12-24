@@ -204,7 +204,7 @@ private data class Screen(val name:String,val trip:Trip?=null)
     val shop=m.shop(o.shop)
     Column(Modifier.fillMaxWidth().shadow(10.dp,Round).background(palette.cream,Round).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Place(o.shop,shop.name,shop.area)
+        Place(o.photo?:o.shop,shop.name,shop.area)
         Text(o.summary)
         Text(if(o.status=="Ready") "Packed and ready" else "Still cooking",color=palette.pandan,fontWeight=FontWeight.Bold)
         Slide("Slide to accept",m.busy){ m.accept(o) }
@@ -251,7 +251,7 @@ private fun Context.go(m:Store,action:String,to:String){
         if(ready) Entry("4-digit pickup code",code,TextStyle(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=10.sp,textAlign=TextAlign.Center),
             KeyboardOptions(keyboardType=KeyboardType.NumberPassword)){ code=it.filter(Char::isDigit).take(4) }
         Panel {
-            Place(t.shop,shop.name,shop.area)
+            Place(t.photo?:t.shop,shop.name,shop.area)
             Text(number(t)+"\n"+t.summary)
             Quiet("Directions to shop",Modifier.fillMaxWidth()){ context.go(m,Intent.ACTION_VIEW,"geo:0,0?q="+Uri.encode("${shop.name}, ${shop.area}")) }
         }

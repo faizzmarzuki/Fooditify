@@ -183,7 +183,7 @@ private struct Home: View {
     }
     private func card(_ o: Offer) -> some View {
         VStack(alignment:.leading,spacing:12) {
-            Place(photo:o.shop,name:m.shop(o.shop)?.name ?? o.shop,detail:m.shop(o.shop)?.area ?? "")
+            Place(photo:o.photo ?? o.shop,name:m.shop(o.shop)?.name ?? o.shop,detail:m.shop(o.shop)?.area ?? "")
             Text(o.summary)
             Text(o.status == "Ready" ? "Packed and ready" : "Still cooking").bold().foregroundStyle(Color.pandan)
             Slide(label:"Slide to accept",busy:m.busy) { m.accept(o) }
@@ -247,7 +247,7 @@ private struct Collect: View {
                     .onChange(of:code) { code = String(code.filter { $0.isASCII && $0.isNumber }.prefix(4)) }
             }
             VStack(alignment:.leading,spacing:12) {
-                Place(photo:t.shop,name:name,detail:area)
+                Place(photo:t.photo ?? t.shop,name:name,detail:area)
                 Text(t.number+"\n"+t.summary)
                 Quiet(label:"Directions to shop") { open(directions(name+", "+area)) }
             }.frame(maxWidth:.infinity,alignment:.leading).panel()

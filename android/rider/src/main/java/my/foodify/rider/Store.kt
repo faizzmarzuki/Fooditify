@@ -16,10 +16,10 @@ import kotlinx.serialization.json.*
 import my.foodify.core.*
 
 @Serializable data class Shift(val name:String,val online:Boolean)
-@Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String)
+@Serializable data class Offer(val id:String,val shop:String,val status:String,val summary:String,val photo:String?=null)
 /** A delivery this rider accepted. Customer details are gone once it is completed. */
 @Serializable data class Trip(val id:String,val shop:String,val status:String,val summary:String,val total:Int,
-    val name:String="",val phone:String="",val address:String="",val note:String=""){
+    val name:String="",val phone:String="",val address:String="",val note:String="",val photo:String?=null){
     val carrying get()=status=="On the way"
 }
 

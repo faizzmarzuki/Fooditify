@@ -50,6 +50,9 @@ struct Shop: Codable, Identifiable {
     var hours: [[String]?]? = nil
     /// When it next opens. Only sent while its hours say it is closed.
     var shut: String? = nil
+    /// The shop's own photo. Without one it uses the photo that ships with the app.
+    var photo: String? = nil
+    var art: String { photo ?? id }
     /// Why nobody can order now.
     var away: String? { closed == true ? "Paused" : shut.map { "Closed  ·  "+$0 } }
 }
