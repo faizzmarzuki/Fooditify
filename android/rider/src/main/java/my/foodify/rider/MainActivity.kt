@@ -3,7 +3,7 @@ package my.foodify.rider
 import android.Manifest.permission.*
 import android.content.*
 import android.net.Uri
-import android.os.Bundle
+import android.os.*
 import android.provider.Settings
 import androidx.activity.*
 import androidx.activity.compose.*
@@ -32,37 +32,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import my.foodify.core.*
 import my.foodify.core.R
 import kotlin.math.*
 
 class MainActivity:ComponentActivity(){
-    private val m by viewModels<Store>()
+    private val m get()=(application as RiderApp).store
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { FoodifyTheme { Rider(m) } }
     }
+    override fun onStart(){ super.onStart();m.show(true) }
+    override fun onStop(){ super.onStop();m.show(false) }
 }
 
 private data class Screen(val name:String,val trip:Trip?=null)
 
 @Composable private fun Rider(m:Store){
-    val owner=LocalLifecycleOwner.current
-    val online=m.shift?.online==true
-    var located by remember { mutableStateOf(m.located()) }
-    LifecycleResumeEffect(Unit){ located=m.located();onPauseOrDispose {} }
-    LaunchedEffect(owner,m.key){ if(m.key!="") owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){ m.watch() } }
-    LaunchedEffect(owner,online,located){ if(online && located) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){ m.share() } }
+    val context=LocalContext.current
+    // Android only lets this service start while the app is on screen.
+    LaunchedEffect(m.visible,m.working){ if(m.visible && m.working) context.startForegroundService(Intent(context,ShiftService::class.java)) }
     val view=LocalView.current
-    // Offers only arrive while the app is open, so the screen stays on for the shift.
-    DisposableEffect(online){ view.keepScreenOn=online;onDispose { view.keepScreenOn=false } }
-    val ask=rememberLauncherForActivityResult(RequestMultiplePermissions()){ located=m.located() }
+    // Without a location offers only arrive while the app is open, so the screen stays on.
+    val awake=m.online && !m.located
+    DisposableEffect(awake){ view.keepScreenOn=awake;onDispose { view.keepScreenOn=false } }
+    val ask=rememberLauncherForActivityResult(RequestMultiplePermissions()){ m.check() }
     val trip=m.trip
     val screen=when {
         m.key=="" -> Screen("key")
@@ -82,8 +78,10 @@ private data class Screen(val name:String,val trip:Trip?=null)
                     "done" -> Delivered(s.trip!!){ m.delivered=null }
                     "collect" -> Collect(m,s.trip!!)
                     "deliver" -> Deliver(m,s.trip!!)
-                    else -> Home(m,online,located){
-                        if(!located) ask.launch(arrayOf(ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION))
+                    else -> Home(m){
+                        val wanted=arrayOf(ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION)+
+                            if(Build.VERSION.SDK_INT>=33) arrayOf(POST_NOTIFICATIONS) else emptyArray()
+                        if(!m.located || !m.notified) ask.launch(wanted)
                         m.online(true)
                     }
                 }
@@ -178,7 +176,8 @@ private data class Screen(val name:String,val trip:Trip?=null)
     }
 }
 
-@Composable private fun Home(m:Store,online:Boolean,located:Boolean,start:()->Unit){
+@Composable private fun Home(m:Store,start:()->Unit){
+    val online=m.online
     val offer=m.open.firstOrNull()
     val context=LocalContext.current
     val touch=LocalHapticFeedback.current
@@ -210,18 +209,20 @@ private data class Screen(val name:String,val trip:Trip?=null)
             online -> "Looking for orders"
             else -> "Hi, "+m.shift?.name.orEmpty() },
             when { offer!=null -> "First rider to accept gets it."
+            m.working -> "You can use other apps. We’ll alert you to new orders."
             online -> "Keep Foodify open. New orders appear here."
             else -> "Go online when you’re ready to deliver." })
         Box(Modifier.fillMaxWidth().height(if(offer!=null) 170.dp else 270.dp),contentAlignment=Alignment.Center){
             if(online) Radar()
             Drift(R.drawable.rider_waiting)
         }
-        if(online && !located) Panel {
-            Text("Location is off, so customers can’t follow their food.")
+        if(online && !(m.located && m.notified)) Panel {
+            Text(if(!m.located) "Location is off. Customers can’t follow their food, and orders stop when you leave Foodify."
+                else "Notifications are off, so you won’t hear new orders while using other apps.")
             Quiet("Turn on in Settings"){
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",context.packageName,null)))
             }
-        } else Text("Your location is shared only while you’re online. A customer sees it only while you carry their food.",
+        } else Text("Your location is shared while you’re online, even in other apps. A customer sees it only while you carry their food.",
             color=palette.muted,fontSize=14.sp)
     }
 }
@@ -244,8 +245,13 @@ private data class Screen(val name:String,val trip:Trip?=null)
         Text(o.summary)
         Text(if(o.status=="Ready") "Packed and ready" else "Still cooking",color=palette.pandan,fontWeight=FontWeight.Bold)
         Slide("Slide to accept",m.busy){ m.accept(o) }
-        TextButton({m.pass(o)},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!m.busy){
-            Text(if(m.open.size>1) "Pass · ${m.open.size-1} more waiting" else "Pass",color=palette.ink,fontSize=16.sp)
+        Row {
+            TextButton({m.online(false)},Modifier.weight(1f).heightIn(min=48.dp),enabled=!m.busy){
+                Text("Go offline",color=palette.muted,fontSize=16.sp)
+            }
+            TextButton({m.pass(o)},Modifier.weight(1f).heightIn(min=48.dp),enabled=!m.busy){
+                Text(if(m.open.size>1) "Pass · ${m.open.size-1} more" else "Pass",color=palette.ink,fontSize=16.sp)
+            }
         }
     }
 }

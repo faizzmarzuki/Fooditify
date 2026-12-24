@@ -1,0 +1,5 @@
+<!-- The food bag, in one colour for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFF" android:fillType="evenOdd" android:pathData="M5,8H19L20,21H4ZM8.5,12.2a1.1,1.1 0,1 0,0.01 0ZM15.5,12.2a1.1,1.1 0,1 0,0.01 0ZM8.5,16Q12,20 15.5,16L14.6,15.2Q12,17.8 9.4,15.2Z"/>
+    <path android:strokeColor="#FFF" android:strokeWidth="1.8" android:pathData="M8.5,8V6.5A3.5,3.5 0,0 1,15.5 6.5V8"/>
+</vector>

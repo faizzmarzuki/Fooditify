@@ -36,7 +36,7 @@ SwiftUI uses the system Liquid Glass effect on iOS 26 and macOS 26, with regular
 
 An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. Directions open in the phone's own map app.
 
-The app must stay open: offers and location sharing stop when it leaves the screen. The Mac preview never shares a location.
+While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again. The Mac preview never shares a location.
 
 The service accepts these requests with a rider key:
 

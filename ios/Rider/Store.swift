@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import UserNotifications
 
 struct Shift: Codable, Equatable { let name: String; let online: Bool }
 struct Offer: Codable, Identifiable, Equatable { let id, shop, status, summary: String }
@@ -13,8 +14,8 @@ struct Trip: Codable, Identifiable, Equatable {
 
 @MainActor final class Store: NSObject, ObservableObject, CLLocationManagerDelegate {
     // shortcut: the key sits in app preferences, move it to Keychain with phone sign-in (milestone step 5)
-    @Published private(set) var key: String { didSet { box.set(key,forKey:"key") } }
-    @Published private(set) var shift: Shift? { didSet { keep("shift",shift) } }
+    @Published private(set) var key: String { didSet { box.set(key,forKey:"key"); sync() } }
+    @Published private(set) var shift: Shift? { didSet { keep("shift",shift); sync() } }
     /// Kept on the phone so the address survives a lost signal or a restart.
     @Published private(set) var trip: Trip? { didSet { keep("trip",trip) } }
     @Published var delivered: Trip?
@@ -25,7 +26,18 @@ struct Trip: Codable, Identifiable, Equatable {
     @Published var error: String?
     /// Counts failures, so the same message can shake again.
     @Published private(set) var fails = 0
-    @Published private(set) var located = false
+    @Published private(set) var located = false { didSet { sync() } }
+    @Published private(set) var notified = true
+    /// Whether Foodify is on screen.
+    private var visible = false
+    private var watching: Task<Void,Never>?
+    private var sharing = false
+    private var last = Date.distantPast
+    /// The offer the rider was last alerted to.
+    private var alerted: String?
+    var online: Bool { shift?.online == true }
+    /// Online with a location to share, which is what lets the shift run behind other apps.
+    var working: Bool { online && located }
     private let shops: [Shop]
     private let box: UserDefaults
     private let locator = CLLocationManager()
@@ -42,6 +54,51 @@ struct Trip: Codable, Identifiable, Equatable {
         trip = Self.saved(box,"trip")
         super.init()
         locator.delegate = self
+        locator.activityType = .otherNavigation
+        locator.distanceFilter = 10
+        locator.pausesLocationUpdatesAutomatically = false // A pause would let iOS suspend the app and miss offers.
+    }
+    func show(_ on: Bool) {
+        visible = on
+        if on { hush() }
+        sync()
+    }
+    /// Starts or stops the live updates and location. It lives here because screens stop working behind other apps.
+    private func sync() {
+        if key.isEmpty || !(visible || working) { watching?.cancel(); watching = nil }
+        else if watching == nil { watching = Task { await watch() } }
+        #if os(iOS)
+        // iOS only lets location start while the app is on screen.
+        if working && visible {
+            if !sharing {
+                sharing = true
+                locator.allowsBackgroundLocationUpdates = true
+                locator.showsBackgroundLocationIndicator = true
+                locator.startUpdatingLocation()
+            }
+            Task { notified = (try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false }
+        } else if !working && sharing {
+            sharing = false
+            locator.stopUpdatingLocation()
+            locator.allowsBackgroundLocationUpdates = false
+        }
+        #endif
+    }
+    private func tell(_ title: String,_ detail: String,offer: String? = nil) {
+        guard !visible else { return }
+        if offer != nil { alerted = offer }
+        #if os(iOS)
+        let note = UNMutableNotificationContent()
+        note.title = title; note.body = detail; note.sound = .default
+        UNUserNotificationCenter.current().add(.init(identifier:offer == nil ? "news" : "offer",content:note,trigger:nil))
+        #endif
+    }
+    /// Clears the new order alert, and unless told otherwise, news about the delivery in hand.
+    private func hush(_ ids: [String] = ["offer","news"]) {
+        alerted = nil
+        #if os(iOS)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:ids)
+        #endif
     }
     var open: [Offer] { offers.filter { !passed.contains($0.id) } }
     var skipped: Int { offers.count-open.count }
@@ -53,6 +110,7 @@ struct Trip: Codable, Identifiable, Equatable {
         box.set(value.flatMap { try? JSONEncoder().encode($0) },forKey:name)
     }
     private func carry(_ t: Trip?) {
+        if let t, t.status == "Ready", trip?.status == "Preparing" { tell("Order packed",(shop(t.shop)?.name ?? t.shop)+" is ready for you.") }
         trip = t
         if t != nil { offers = []; seen = "" }
     }
@@ -74,6 +132,7 @@ struct Trip: Codable, Identifiable, Equatable {
     func signOut(_ why: String? = nil) {
         revision += 1
         key = ""; shift = nil; trip = nil; delivered = nil; offers = []; passed = []; seen = ""; offline = false
+        hush()
         error = why
     }
     func online(_ on: Bool) {
@@ -121,8 +180,8 @@ struct Trip: Codable, Identifiable, Equatable {
         }
     }
 
-    /// Keeps the shift, trip and offers live while the app is on screen.
-    func watch() async {
+    /// Keeps the shift, trip and offers live.
+    private func watch() async {
         while !Task.isCancelled {
             await refresh(wait:true)
             try? await Task.sleep(for:.milliseconds(offline ? 5000 : 300))
@@ -150,7 +209,12 @@ struct Trip: Codable, Identifiable, Equatable {
             } else {
                 let next = try await api.send("offers",seen:wait ? seen : "")
                 guard start == revision else { return }
+                let old = Set(offers.map(\.id))
                 offers = try JSONDecoder().decode([Offer].self,from:next.data)
+                if let o = open.first(where:{ !old.contains($0.id) }) {
+                    tell("New order",[shop(o.shop)?.name ?? o.shop,shop(o.shop)?.area].compactMap { $0 }.joined(separator:", "),offer:o.id)
+                }
+                if let id = alerted, !open.contains(where:{ $0.id == id }) { hush(["offer"]) }
                 seen = next.tag
             }
         } catch {
@@ -162,7 +226,10 @@ struct Trip: Codable, Identifiable, Equatable {
         let now = all.first { $0.status != "Completed" }
         if let old = trip, now?.id != old.id {
             if let done = all.first(where:{ $0.id == old.id }) { return settle(done) }
-            if !busy { fail("This delivery is no longer yours.") } // Not when the rider just handed it back.
+            if !busy { // Not when the rider just handed it back.
+                fail("This delivery is no longer yours.")
+                tell("Delivery removed","It is no longer yours.")
+            }
         }
         if now != trip { carry(now) }
     }
@@ -178,16 +245,15 @@ struct Trip: Codable, Identifiable, Equatable {
         }
     }
     /// Sends the rider's position every few seconds.
-    // shortcut: stops when the app leaves the screen, add background location before a real pilot
-    func share() async {
-        var last = Date.distantPast
-        do {
-            for try await update in CLLocationUpdate.liveUpdates(.otherNavigation) {
-                guard let place = update.location?.coordinate, Date.now.timeIntervalSince(last) >= 5 else { continue }
-                last = .now
-                // The next position replaces one that fails to send.
-                _ = try? await api.send("shift",body(["lat":place.latitude,"lng":place.longitude]))
-            }
-        } catch {}
+    nonisolated func locationManager(_ manager: CLLocationManager,didUpdateLocations places: [CLLocation]) {
+        guard let place = places.last?.coordinate else { return }
+        Task { @MainActor in
+            guard working, Date.now.timeIntervalSince(last) >= 5 else { return }
+            last = .now
+            // The next position replaces one that fails to send.
+            _ = try? await api.send("shift",body(["lat":place.latitude,"lng":place.longitude]))
+        }
     }
+    // Core Location needs this to exist. It keeps trying by itself.
+    nonisolated func locationManager(_ manager: CLLocationManager,didFailWithError error: Error) {}
 }

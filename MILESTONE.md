@@ -10,7 +10,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 |---|---|---|
 | Customer app | SwiftUI and Compose apps: animated home, shop page and live tracking, plus bag, checkout and rating | Map inside the Android app, dish options, online payment, accounts, push, the remaining motion rows |
 | Shop app | A web page (`server/desk.html`), plus native apps with a welcome screen only | Every shop screen |
-| Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems, location in the background |
+| Rider app | SwiftUI and Compose apps: sign in with a rider key, go online, offers, trip and delivered screens | Sign-up, dispatch with pay and distance, earnings, problems |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
 | Motion | Shared springs in both cores, used on the customer home, shop and tracking screens and the rider screens | Everything in the motion table below |
 
@@ -114,7 +114,8 @@ App icons: Foodify is mango, Foodify Shop is cocoa, Foodify Rider is sambal. Nev
 
 - [ ] Sign up with document upload and approval status.
 - [x] Go online and offline, with location shared only while online.
-- [ ] Keep sharing location while another app, such as maps, is in front. Until then the customer's map stops when the rider leaves Foodify.
+- [x] Keep offers and location working behind other apps and with the screen off, with alerts for new orders, packed orders and removed deliveries. Tested on the Android emulator.
+- [ ] Check the same on a real iPhone, and on Android phones that close background apps to save battery.
 - [x] Offer card: shop, area, dishes, whether it is packed, slide to accept or pass.
 - [ ] Offer card: pay, distance, drop-off area and countdown. These need a pay rule, map positions and dispatch.
 - [x] Trip: directions in the phone's map app, pickup code, call the customer, cash to collect, hand back, delivered. The trip stays on the phone through a lost signal or restart.

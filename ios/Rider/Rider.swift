@@ -14,7 +14,6 @@ struct Rider: View {
     init(store: Store? = nil) { _m = StateObject(wrappedValue:store ?? Store()) }
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var calm
-    private var online: Bool { m.shift?.online == true }
     private var screen: String {
         if m.key.isEmpty { return "key" }
         if m.delivered != nil { return "done" }
@@ -33,7 +32,7 @@ struct Rider: View {
                     else if let done = m.delivered { Delivered(total:done.total) { m.delivered=nil } }
                     else if let trip = m.trip {
                         if trip.carrying { Deliver(m:m,t:trip) } else { Collect(m:m,t:trip) }
-                    } else { Home(m:m,online:online) }
+                    } else { Home(m:m) }
                 }
                 .id(screen)
                 .transition(calm ? .opacity : .asymmetric(insertion:.move(edge:.trailing).combined(with:.opacity),removal:.opacity))
@@ -41,17 +40,10 @@ struct Rider: View {
             .animation(calm ? .easeOut(duration:0.2) : Motion.settle,value:screen)
         }
         .foregroundStyle(Color.ink).background(Color.surface.ignoresSafeArea()).buttonStyle(.plain).tint(Color.ink)
-        .task(id:"\(phase)"+m.key) {
-            guard phase == .active, !m.key.isEmpty else { return }
-            await m.watch()
-        }
-        .task(id:"\(phase)\(online)\(m.located)") {
-            guard phase == .active, online, m.located else { return }
-            await m.share()
-        }
+        .onChange(of:phase,initial:true) { _,now in m.show(now != .background) }
         #if os(iOS)
-        // Offers only arrive while the app is open, so the screen stays on for the shift.
-        .onChange(of:online,initial:true) { _,on in UIApplication.shared.isIdleTimerDisabled = on }
+        // Without a location offers only arrive while the app is open, so the screen stays on.
+        .onChange(of:m.online && !m.located,initial:true) { _,on in UIApplication.shared.isIdleTimerDisabled = on }
         #endif
     }
 }
@@ -199,7 +191,7 @@ private struct SignIn: View {
 
 private struct Home: View {
     @ObservedObject var m: Store
-    let online: Bool
+    private var online: Bool { m.online }
     @Environment(\.openURL) private var open
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
@@ -211,15 +203,16 @@ private struct Home: View {
                 Text(online ? "● Online" : "○ Offline").bold().foregroundStyle(online ? Color.pandan : Color.muted)
             }
             if offer != nil { Title(title:"New order",detail:"First rider to accept gets it.") }
-            else if online { Title(title:"Looking for orders",detail:"Keep Foodify open. New orders appear here.") }
+            else if online { Title(title:"Looking for orders",detail:m.working ? "You can use other apps. We’ll alert you to new orders." : "Keep Foodify open. New orders appear here.") }
             else { Title(title:"Hi, "+(m.shift?.name ?? ""),detail:"Go online when you’re ready to deliver.") }
             Drift { Art(name:"rider-waiting") }
                 .background { if online { Radar() } }
                 .frame(maxWidth:.infinity).frame(height:offer != nil ? 170 : 270)
             #if os(iOS)
-            if online && !m.located {
+            if online && !(m.located && m.notified) {
                 VStack(alignment:.leading,spacing:10) {
-                    Text("Location is off, so customers can’t follow their food.")
+                    Text(!m.located ? "Location is off. Customers can’t follow their food, and orders stop when you leave Foodify."
+                         : "Notifications are off, so you won’t hear new orders while using other apps.")
                     Quiet(label:"Turn on in Settings") { open(URL(string:UIApplication.openSettingsURLString)!) }
                 }.panel()
             } else { privacy }
@@ -249,7 +242,7 @@ private struct Home: View {
         .sensoryFeedback(trigger:offer?.id) { _,new in new == nil ? nil : .impact(weight:.heavy) }
     }
     private var privacy: some View {
-        Text("Your location is shared only while you’re online. A customer sees it only while you carry their food.")
+        Text("Your location is shared while you’re online, even in other apps. A customer sees it only while you carry their food.")
             .font(.subheadline).foregroundStyle(Color.muted)
     }
     private func card(_ o: Offer) -> some View {
@@ -258,8 +251,13 @@ private struct Home: View {
             Text(o.summary)
             Text(o.status == "Ready" ? "Packed and ready" : "Still cooking").bold().foregroundStyle(Color.pandan)
             Slide(label:"Slide to accept",busy:m.busy) { m.accept(o) }
-            Button { m.pass(o) } label: {
-                Text(m.open.count > 1 ? "Pass · \(m.open.count-1) more waiting" : "Pass").frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
+            HStack {
+                Button { m.online(false) } label: {
+                    Text("Go offline").foregroundStyle(Color.muted).frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
+                }
+                Button { m.pass(o) } label: {
+                    Text(m.open.count > 1 ? "Pass · \(m.open.count-1) more" : "Pass").frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())
+                }
             }.disabled(m.busy)
         }.panel().compositingGroup().shadow(color:.black.opacity(0.18),radius:10,y:4)
     }
