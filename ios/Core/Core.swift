@@ -122,6 +122,16 @@ struct Order: Codable, Identifiable {
 
     var stages: [String] { ["Received","Preparing","Ready"] + (pickup ? [] : ["On the way"]) + ["Completed"] }
     var active: Bool { status != "Completed" && status != "Cancelled" }
+    var placed: String { (try? Date(created,strategy:.iso8601)).map { named($0)+", "+clock($0.timeIntervalSince1970) } ?? "" }
+}
+/// Today, Yesterday or the date, with the year when it isn't this one.
+func named(_ d: Date,weekday: Bool = false) -> String {
+    let c = Calendar.current
+    if c.isDateInToday(d) { return "Today" }
+    if c.isDateInYesterday(d) { return "Yesterday" }
+    var plain = Date.FormatStyle(locale:Locale(identifier:"en_MY")).day().month(.abbreviated)
+    if weekday { plain = plain.weekday(.wide) }
+    return d.formatted(c.isDate(d,equalTo:Date(),toGranularity:.year) ? plain : plain.year())
 }
 func clock(_ due: Double) -> String { Date(timeIntervalSince1970:due).formatted(date:.omitted,time:.shortened) }
 func rm(_ value: Int) -> String { String(format: "RM %.2f", Double(value)/100) }

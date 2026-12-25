@@ -158,6 +158,7 @@ struct Content: View {
                                     Text(shop?.name ?? o.shop).font(.strong)
                                     Text(o.summary).font(.subheadline).foregroundStyle(Color.muted).lineLimit(1)
                                     Text(o.status+"  ·  "+rm(o.total)).font(.label)
+                                    Text(o.placed).font(.small).foregroundStyle(Color.muted)
                                 }
                                 Spacer(minLength:0)
                                 Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted)

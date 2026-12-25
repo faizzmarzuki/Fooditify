@@ -57,6 +57,7 @@ struct Tracking: View {
             VStack(alignment:.leading,spacing:2) {
                 Text("Order #\(o.id.prefix(8))").font(.strong)
                 Text(o.summary).foregroundStyle(Color.muted)
+                Text(o.placed).font(.small).foregroundStyle(Color.muted)
             }
         }.accessibilityElement(children:.combine)
         Ends { Text(o.pickup ? "Cash at pickup" : "Cash at the door") } end: { Text(rm(o.total)).font(.strong) }

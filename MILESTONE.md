@@ -114,6 +114,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Live tracking: full-screen map with the rider, the route and what is left of it, arrival time, call, chat, cancel while allowed.
 - [ ] Live tracking: a notice when the rider arrives.
 - [x] Delivered: rate shop and rider, reorder, report a problem.
+- [x] Orders: date and time on every order, older ones 20 at a time.
 - [ ] Delivered: receipt.
 - [ ] iOS Live Activity and Android ongoing notification for the current order.
 - [ ] Empty, offline, error and sold-out states.

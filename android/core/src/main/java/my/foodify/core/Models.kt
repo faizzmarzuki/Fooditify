@@ -87,6 +87,17 @@ fun span(day:List<String>?)=if(day==null) "Closed" else if(day[0]==day[1]) "Open
     val lat:Double?=null,val lng:Double?=null){
     val stages get()=listOf("Received","Preparing","Ready","On the way","Completed").filterNot { pickup && it=="On the way" }
     val active get()=status!="Completed" && status!="Cancelled"
+    val placed get()=java.time.OffsetDateTime.parse(created).let { named(it.atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate())+", "+clock(it.toEpochSecond()) }
+}
+
+/** Today, Yesterday or the date, with the year when it isn't this one. */
+fun named(d:java.time.LocalDate,pattern:String="d MMM"):String{
+    val today=java.time.LocalDate.now()
+    return when(d){
+        today->"Today"
+        today.minusDays(1)->"Yesterday"
+        else->d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) pattern else "$pattern yyyy",java.util.Locale.ENGLISH))
+    }
 }
 
 fun clock(due:Long):String=java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)

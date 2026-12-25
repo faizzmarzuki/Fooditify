@@ -352,6 +352,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                 Text(shop?.name?:o.shop,style=Type.strong)
                 Text(o.summary,color=palette.muted,style=Type.label.copy(fontWeight=FontWeight.Normal),maxLines=1,overflow=TextOverflow.Ellipsis)
                 Text(o.status+"  ·  "+rm(o.total),style=Type.label)
+                Text(o.placed,color=palette.muted,style=Type.small)
             }
             Glyph(R.drawable.ic_more,palette.muted,20.dp)
         }

@@ -314,7 +314,6 @@ private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra
     val zone=java.time.ZoneId.systemDefault()
     fun day(t:Ticket)=java.time.Instant.ofEpochSecond(t.placed).atZone(zone).toLocalDate()
     val days=m.past.groupBy(::day)
-    val today=java.time.LocalDate.now()
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp,8.dp,16.dp,24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item("title"){ Column(verticalArrangement=Arrangement.spacedBy(16.dp)){ Tool(R.drawable.ic_back,"Back",tap=back);Title("Past orders","Finished, declined and cancelled orders, newest first.") } }
         if(days.isEmpty()) item("empty"){
@@ -324,8 +323,7 @@ private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra
         }
         days.forEach { (d,list)->
             item(d.toString()){
-                Section(if(d==today) "Today" else if(d==today.minusDays(1)) "Yesterday"
-                    else d.format(java.time.format.DateTimeFormatter.ofPattern(if(d.year==today.year) "EEEE, d MMM" else "EEEE, d MMM yyyy",java.util.Locale.ENGLISH)),Modifier.padding(top=8.dp))
+                Section(named(d,"EEEE, d MMM"),Modifier.padding(top=8.dp))
             }
             items(list,{it.id}){ t-> Box(Modifier.animateItem(Motion.fade(),Motion.move(),Motion.fade())){ Slip(m,t,{ Text(clock(t.placed),color=palette.muted) }){
                 if(t.status=="Completed") Mark("Completed  ·  "+rm(t.total),true)

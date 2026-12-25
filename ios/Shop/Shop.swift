@@ -615,13 +615,6 @@ private struct Sales: View {
 }
 private struct Past: View {
     @ObservedObject var m: Store
-    private func name(_ d: Date) -> String {
-        let c = Calendar.current
-        if c.isDateInToday(d) { return "Today" }
-        if c.isDateInYesterday(d) { return "Yesterday" }
-        let plain = Date.FormatStyle(locale:Locale(identifier:"en_MY")).weekday(.wide).day().month(.abbreviated)
-        return d.formatted(c.isDate(d,equalTo:Date(),toGranularity:.year) ? plain : plain.year())
-    }
     var body: some View {
         let list = Dictionary(grouping:m.past) { Calendar.current.startOfDay(for:Date(timeIntervalSince1970:$0.placed)) }
         ScrollView {
@@ -632,7 +625,7 @@ private struct Past: View {
                     else { Text("Getting your orders…").foregroundStyle(Color.muted) }
                 }
                 ForEach(list.keys.sorted(by:>),id:\.self) { d in
-                    Subhead(name(d)).padding(.top,8)
+                    Subhead(named(d,weekday:true)).padding(.top,8)
                     ForEach(list[d] ?? []) { t in
                         Slip(m:m,t:t) { Text(clock(t.placed)).foregroundStyle(Color.muted) } content: {
                             if t.status == "Completed" { Mark(text:"Completed  ·  "+rm(t.total),good:true) }

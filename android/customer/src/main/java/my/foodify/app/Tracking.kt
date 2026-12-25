@@ -60,6 +60,7 @@ import my.foodify.core.R
         Column(Modifier.weight(1f)){
             Text("Order #"+o.id.take(8),style=Type.strong)
             Text(o.summary,color=palette.muted)
+            Text(o.placed,color=palette.muted,style=Type.small)
         }
     }
     Row { Text(if(o.pickup) "Cash at pickup" else "Cash at the door",Modifier.weight(1f));Text(rm(o.total),style=Type.strong) }
