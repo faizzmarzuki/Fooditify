@@ -92,6 +92,22 @@ class Money(unittest.TestCase):
         api.learn('test', ref)
         self.assertEqual((self.mine(oid)['status'], self.owed()[0]), ('Unpaid', (4000, 0)))
 
+    def test_cash_limit(self):
+        last = [dict(self.order, id=str(uuid.uuid4())) for _ in range(api.CASH)]
+        for order in last:
+            self.call('orders', order)
+        self.assertEqual(self.call('orders', last[0])['id'], last[0]['id'])  # A retry isn't one more.
+        with self.assertRaisesRegex(ValueError, '3 cash orders.*pay online'):
+            self.call('orders', dict(self.order, id=str(uuid.uuid4())))
+        # Starting to pay online and then changing to cash is no way around it.
+        oid, _ = self.buy()
+        with self.assertRaisesRegex(ValueError, 'cash orders'):
+            self.call('pay', dict(id=oid, method='cash'))
+        self.assertEqual(self.mine(oid)['status'], 'Unpaid')
+        self.call('orders', dict(self.order, id=str(uuid.uuid4())), self.other)
+        self.call('update', dict(id=last[0]['id'], status='Cancelled'))
+        self.assertEqual(self.call('pay', dict(id=oid, method='cash'))['status'], 'Received')
+
     def test_change_to_cash(self):
         oid, ref = self.buy(leave=True)
         with self.assertRaises(ValueError):

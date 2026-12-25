@@ -53,7 +53,9 @@ TURN, LONELY = 30, 300
 asked = {}
 # Requests an hour from one internet address. Phones on mobile data share addresses, so this is more than one person needs.
 # shortcut: kept in memory, so a restart or a second server starts from zero, share it once there are two
-HOURLY = {'/code': 20, '/apply': 5}
+HOURLY = {'/code': 20, '/apply': 5, '/orders': 30}
+# Cash orders one customer can have going at once. A shop cooks these before anyone has paid.
+CASH = 3
 hour, counted = 0, {}
 counting = threading.Lock()
 # Twilio, as account:token:sender. Without it codes are printed here, which only suits development.
@@ -661,6 +663,12 @@ def login(db, key, body):
     return result
 
 
+def trusted(db, owner):
+    """Refuse one more cash order from someone who already has several going."""
+    going = sum(o['status'] != 'Unpaid' and o.get('method', 'cash') == 'cash' for o in recent(db, 'owner', owner, 0))
+    require(going < CASH, f'You have {going} cash orders that aren’t finished. Finish one first' + (', or pay online.' if payments.offered() else '.'))
+
+
 def cancel(db, order, reason=''):
     order['status'] = 'Cancelled'
     if reason:
@@ -683,6 +691,7 @@ def start(db, owner, body):
         db.execute('BEGIN IMMEDIATE')
         wanted = order()
         require(wanted['status'] == 'Unpaid', 'This order is no longer waiting to be paid')
+        trusted(db, owner)
         release(wanted, 'cash')
         db.execute('UPDATE orders SET data=? WHERE id=?', (json.dumps(wanted), oid))
         return view(db, wanted, 'buyer')
@@ -1156,6 +1165,8 @@ def handle(db, route, key, body):
             require(old[0] == buyer and old[2] == req, 'Order changed. Check order history.')
             return view(db, json.loads(old[1]), role)
         order = checkout(body, shop, way)
+        if order['method'] == 'cash':
+            trusted(db, buyer)
         db.execute('INSERT INTO orders VALUES(?,?,?,?,?)', (oid, buyer, sid, json.dumps(order), req))
         return view(db, order, role)
     require(route in ('POST /update', 'POST /release'), 'Unknown route')

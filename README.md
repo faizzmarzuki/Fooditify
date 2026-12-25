@@ -157,9 +157,9 @@ Then register the webhooks with each provider:
 | Curlec | `/hook/curlec` | `payment_link.paid`, `.cancelled`, `.expired` |
 | HitPay | `/hook/hitpay` | `payment_request.completed` |
 
-**Before taking real money:** try each provider's own test account first, refunds included. So far the code has only been checked against their documentation. The server also needs an HTTPS proxy with request limits in front of it, since nothing yet stops one person from placing many orders. Run only one copy of the server.
+**Before taking real money:** try each provider's own test account first, refunds included. So far the code has only been checked against their documentation. The server also needs an HTTPS proxy with request limits in front of it, against floods. Run only one copy of the server.
 
-**Limits:** one internet address can ask for 20 sign-in codes and send 5 shop requests an hour (`HOURLY` in `server/api.py`), and one phone number gets 5 codes a day. The proxy must run on the same computer and add the caller's address at the end of `X-Forwarded-For`. Without that, everyone shares one limit. Behind a service such as Cloudflare, the proxy must first restore the real address. Someone with many addresses can still run up a bill, so also set a spending limit at the SMS provider.
+**Limits:** one internet address can ask for 20 sign-in codes, send 5 shop requests and place 30 orders an hour (`HOURLY` in `server/api.py`). One phone number gets 5 codes a day, and one customer can have 3 unfinished cash orders (`CASH`). The proxy must run on the same computer and add the caller's address at the end of `X-Forwarded-For`. Without that, everyone shares one limit. Behind a service such as Cloudflare, the proxy must first restore the real address. A guest can start over as a new customer, so only the hourly limit stops those. Someone with many addresses can still run up a bill, so also set a spending limit at the SMS provider.
 
 ## Order history and contact details
 
