@@ -95,6 +95,11 @@ import androidx.compose.ui.unit.*
         }
     }
 }
+/** Ends a list of past orders. More is null while older ones are on their way. */
+@Composable fun Older(more:Boolean?,tap:()->Unit){
+    if(more==null) Text("Getting older orders…",color=palette.muted)
+    else if(more) Quiet("Show older orders",Modifier.fillMaxWidth(),tap=tap)
+}
 @Composable fun Quiet(label:String,modifier:Modifier=Modifier,@DrawableRes icon:Int?=null,enabled:Boolean=true,tap:()->Unit){
     Button(tap,modifier.heightIn(min=52.dp),enabled,Round,ButtonDefaults.buttonColors(palette.fill,palette.ink,palette.fill,palette.muted),
         contentPadding=PaddingValues(16.dp,8.dp)){

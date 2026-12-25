@@ -53,7 +53,7 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
                     Box(Modifier.size(48.dp).background(if(p.who=="rider") Mango else palette.fill,CircleShape),Alignment.Center){ Glyph(p.icon,if(p.who=="rider") OnMango else palette.ink) }
                     Column(Modifier.weight(1f).semantics(mergeDescendants=true){}){
                         Text(p.name,style=Type.strong)
-                        Text(p.role,color=palette.muted,style=Type.small)
+                        Text(if(p.name==p.role) "Name removed" else p.role,color=palette.muted,style=Type.small) // The server clears old ones.
                     }
                     if(live && p.phone!="") Tool(R.drawable.ic_call,"Call ${p.name}"){
                         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+p.phone))) }.onFailure { problem="This device can’t make calls." }

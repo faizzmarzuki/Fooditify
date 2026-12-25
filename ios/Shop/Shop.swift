@@ -106,6 +106,7 @@ private struct Main: View {
         .onChange(of:shop) { _,now in
             if !now.contains(.cover) { m.cover = nil }
             if !now.contains(.hours) { m.hours = nil }
+            if !now.contains(.past) { m.fewer() }
         }
         .onChange(of:m.shop?.items.map(\.id)) { _,now in
             if case .dish(let id)? = menu.first, now?.contains(id) != true { menu = [] }
@@ -643,6 +644,7 @@ private struct Past: View {
                         }
                     }
                 }
+                Older(more:m.older,tap:m.more)
             }.padding(.horizontal,16).padding(.bottom,24).frame(maxWidth:650).frame(maxWidth:.infinity)
         }.background(Color.surface.ignoresSafeArea()).navigationTitle("Past orders")
     }

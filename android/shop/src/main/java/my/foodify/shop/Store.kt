@@ -60,8 +60,14 @@ class Store(app:Application):AndroidViewModel(app) {
     /** Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected. */
     val ready get()=tickets.filter { it.status=="Ready" || it.status=="On the way" && it.riderName==null }.sortedBy { it.placed }
     /** Finished, declined and cancelled orders, newest first. */
-    // shortcut: every order comes with each update, send past ones in pages once a shop has thousands
     val past get()=tickets.filter { it.status=="Completed" || it.status=="Cancelled" }.sortedByDescending { it.placed }
+    /** How many past orders to get, and how many the last answer had room for. */
+    private var asked by mutableIntStateOf(20)
+    private var given by mutableIntStateOf(20)
+    val older get()=if(asked>given) null else past.size>=given
+    fun more(){ asked=given+20;seen="";viewModelScope.launch { refresh() } }
+    /** Leaving past orders goes back to a short list, so the board stays quick. */
+    fun fewer(){ asked=20 }
     /** False until the first answer, so the board never claims there are no orders before it knows. */
     var loaded by mutableStateOf(false)
         private set
@@ -205,10 +211,12 @@ class Store(app:Application):AndroidViewModel(app) {
             if(start!=revision) return
             shop=menu.find { it.id==desk.shop }?:shop
             offline=false
-            val next=api.send("orders",seen=if(wait) seen else "")
+            val room=asked
+            val next=api.send("orders/$room",seen=if(wait) seen else "")
             if(start!=revision) return
             tickets=api.json.decodeFromString<List<Ticket>>(next.text)
             seen=next.tag
+            given=room
             loaded=true
         } catch(e:CancellationException){ throw e }
         catch(_:Exception){

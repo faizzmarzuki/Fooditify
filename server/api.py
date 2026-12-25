@@ -37,6 +37,10 @@ SPEED = dict(rider=22, walker=4.5)
 PAPERS = dict(rider=dict(ic=False, selfie=False, licence=True, roadtax=True, insurance=True),
               walker=dict(ic=False, selfie=False))
 STEPS = ['Received', 'Preparing', 'Ready', 'On the way', 'Completed']
+OVER = "json_extract(data,'$.status') IN ('Completed','Cancelled')"
+RIDER = "json_extract(data,'$.rider')"
+# Past orders sent until an app asks for more, and the days a customer's details stay after they order.
+PAGE, KEEP = 20, 30
 
 
 def digest(key):
@@ -54,6 +58,7 @@ def initialize():
         CREATE TABLE IF NOT EXISTS orders
         (id TEXT PRIMARY KEY, owner TEXT, shop TEXT, data TEXT, request TEXT);
         CREATE INDEX IF NOT EXISTS buyer ON orders(owner);
+        CREATE INDEX IF NOT EXISTS seller ON orders(shop);
         CREATE TABLE IF NOT EXISTS shops
         (id TEXT PRIMARY KEY, data TEXT, seller TEXT);
         CREATE TABLE IF NOT EXISTS riders
@@ -393,13 +398,31 @@ def view(db, order, role):
     return seen
 
 
-def trips(db, rider):
+def recent(db, whose, who, n):
+    """Every order still going and the newest n that have ended, newest first."""
+    # shortcut: asking for more sends the earlier ones again, send only the next ones once people look back at hundreds
     return [json.loads(r[0]) for r in db.execute(
-        "SELECT data FROM orders WHERE json_extract(data,'$.rider')=? ORDER BY rowid DESC", (rider,))]
+        f'SELECT data FROM orders WHERE {whose}=:who AND (NOT {OVER} OR rowid IN (SELECT rowid FROM orders'
+        f' WHERE {whose}=:who AND {OVER} ORDER BY rowid DESC LIMIT :n)) ORDER BY rowid DESC', dict(who=who, n=n))]
+
+
+def forget():
+    """Clears who ordered and where they live from orders that ended, KEEP days after they were placed, with their chat."""
+    old = (datetime.now(timezone.utc) - timedelta(days=KEEP)).isoformat(timespec='seconds')
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute('PRAGMA secure_delete=ON')  # Otherwise the text stays readable in the file.
+        gone = [r[0] for r in db.execute(
+            f"SELECT id FROM orders WHERE {OVER} AND json_extract(data,'$.created')<?"
+            " AND json_extract(data,'$.phone') IS NOT NULL", (old,))]
+        for oid in gone:
+            # The apps expect a name and a note.
+            db.execute("UPDATE orders SET data=json_remove(json_set(data,'$.name','Customer','$.note',''),"
+                       "'$.phone','$.address','$.to','$.path') WHERE id=?", (oid,))
+            db.execute('DELETE FROM chat WHERE oid=?', (oid,))
 
 
 def active(db, rider):
-    return any(o['status'] != 'Completed' for o in trips(db, rider))
+    return bool(recent(db, RIDER, rider, 0))
 
 
 def ride(db, route, rider, body):
@@ -424,10 +447,10 @@ def ride(db, route, rider, body):
         db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), rider))
         return person(me)
     if route == 'GET /orders':
-        return [view(db, o, 'rider') for o in trips(db, rider)]
+        return [view(db, o, 'rider') for o in recent(db, RIDER, rider, PAGE)]
     if route == 'GET /trips':
         # The total is cash the rider collected. Pay is what they earned.
-        return tally(db, "json_extract(data,'$.rider')", rider, 'total', 'pay')
+        return tally(db, RIDER, rider, 'total', 'pay')
     if route == 'POST /shift':
         # Without online this is only a new position. One that arrives late cannot put the rider back online.
         online = body['online'] if 'online' in body else me['online']
@@ -562,11 +585,10 @@ def handle(db, route, key, body):
         row = db.execute('SELECT data FROM papers WHERE rider=? AND doc=?', tuple(route[11:].split('/', 1))).fetchone()
         require(row, 'No document')
         return dict(photo=base64.b64encode(row[0]).decode())
-    if route == 'GET /orders':
-        clause, args = ('', ()) if admin else (
-            (' WHERE shop=?', seller) if seller else (' WHERE owner=?', (owner,)))
-        return [view(db, json.loads(r[0]), role) for r in db.execute(
-            'SELECT data FROM orders' + clause + ' ORDER BY rowid DESC', args)]
+    if page := re.fullmatch(r'GET /orders(?:/(\d{1,4}))?', route):
+        # An admin gets as many from each shop.
+        return [view(db, o, role) for who in (SHOPS if admin else seller or (owner,))
+                for o in recent(db, 'shop' if staff else 'owner', who, int(page[1] or PAGE))]
     if route == 'POST /rider':
         # A known id gets a new key, which revokes the old one.
         require(admin, 'Access denied')
@@ -771,8 +793,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def tidy():
+    while True:
+        try:
+            forget()
+        except sqlite3.Error as e:
+            print('Old contact details were not cleared, trying again in an hour:', e, flush=True)
+        time.sleep(3600)
+
+
 if __name__ == '__main__':
     initialize()
+    threading.Thread(target=tidy, daemon=True).start()
     server = ThreadingHTTPServer(('127.0.0.1', 8787), Handler)
     print('Staff desk http://127.0.0.1:8787/   Admin key:', ADMIN, flush=True)
     server.serve_forever()

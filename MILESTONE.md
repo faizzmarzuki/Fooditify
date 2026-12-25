@@ -138,7 +138,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Sales: orders and takings for today and each day this week.
 - [x] Commission: 15% of the food recorded on every order. Sales shows what the shop keeps this week.
 - [ ] Bill shops for commission, once they agree to it and riders' cash is settled.
-- [x] Past orders: finished, declined and cancelled, by day.
+- [x] Past orders: finished, declined and cancelled, by day, 20 at a time.
 - [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
 
 **Done when** a shop can run a full service without the web desk, and an order still rings with the phone locked.
@@ -176,7 +176,8 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [ ] Push notifications on both platforms.
 - [ ] Our own map tiles (a copy of Malaysia) and routing server, and address search.
 - [ ] Admin: approve shops and riders, handle refunds and disputes.
-- [ ] Privacy policy, data deletion, retention limits, security review.
+- [x] Clear customers' contact details and chats 30 days after an order.
+- [ ] Privacy policy, deletion on request, a legal check of the 30 days, security review.
 - [ ] Crash reporting and alerts.
 
 **Done when** a paid order placed on mobile data is delivered, refunded in a test, and restored from backup.

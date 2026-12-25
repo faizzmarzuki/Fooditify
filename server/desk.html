@@ -15,12 +15,12 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1
 <div role=alert></div><main><section></section><aside></aside></main>
 <script>
 const $=s=>document.querySelector(s), picker=$('select')
-let token, role, tag=''
+let token, role, tag='', past=20
 async function api(path,body,seen=''){
  const res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'If-None-Match':seen},body:JSON.stringify(body)})
  const data=await res.json()
  if(!res.ok)throw Error(data.error)
- if(path==='orders')tag=res.headers.get('ETag')
+ if(path.startsWith('orders/'))tag=res.headers.get('ETag')
  return data
 }
 function error(e){$('[role=alert]').textContent=e.message}
@@ -88,7 +88,7 @@ async function watch(){
  }
 }
 async function orders(seen){
- const all=await api('orders',undefined,seen),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
+ const all=await api('orders/'+past,undefined,seen),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
  const rows=all.filter(o=>o.shop===picker.value)
  if(!rows.length)el(box,'article','No orders yet')
  for(const o of rows){
@@ -108,6 +108,7 @@ async function orders(seen){
  if(next&&!(o.rider&&['On the way','Completed'].includes(next)))act(card,'Mark '+next,()=>api('update',{id:o.id,status:next}))
  if(o.status==='Received')act(card,'Decline',()=>confirm('Decline this order?')&&api('update',{id:o.id,status:'Cancelled'}))
  }
+ if(rows.filter(o=>['Completed','Cancelled'].includes(o.status)).length>=past)act(box,'Show older orders',()=>{past+=20})
 }
 async function refresh(){
  try{

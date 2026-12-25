@@ -52,6 +52,13 @@ struct Draft {
     @Published private(set) var sales: [DayTotal]?
     /// False until the first answer, so the board never claims there are no orders before it knows.
     @Published private(set) var loaded = false
+    /// How many past orders to get, and how many the last answer had room for.
+    @Published private var asked = 20
+    @Published private var given = 20
+    var older: Bool? { asked > given ? nil : past.count >= given }
+    func more() { asked = given+20; seen = ""; Task { await refresh() } }
+    /// Leaving past orders goes back to a short list, so the board stays quick.
+    func fewer() { asked = 20 }
     /// The prep time used last, offered first on the next order.
     var usual: Int { box.object(forKey:"mins") as? Int ?? 15 }
     @Published private(set) var offline = false
@@ -213,10 +220,12 @@ struct Draft {
             guard start == revision else { return }
             shop = menu.first { $0.id == desk.shop } ?? shop
             offline = false
-            let next = try await api.send("orders",seen:wait ? seen : "")
+            let room = asked
+            let next = try await api.send("orders/\(room)",seen:wait ? seen : "")
             guard start == revision else { return }
             tickets = try JSONDecoder().decode([Ticket].self,from:next.data)
             seen = next.tag
+            given = room
             loaded = true
         } catch {
             if !Task.isCancelled && start == revision { offline = true }

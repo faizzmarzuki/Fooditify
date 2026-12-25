@@ -167,6 +167,7 @@ struct Content: View {
                         else { Quiet(label:"Order again",enabled:!m.busy,wide:false) { again(o) } }
                     }.padding(.vertical,16)
                 }
+                Older(more:m.older,tap:m.more).padding(.bottom,16)
             }.padding(.horizontal,16).frame(maxWidth:650).frame(maxWidth:.infinity).animation(Motion.move,value:m.local.orders.map(\.id))
         }.refreshable { await m.refresh() }.background(Color.surface.ignoresSafeArea()).safeAreaInset(edge:.bottom,spacing:0) { bagBar }
     }

@@ -299,11 +299,11 @@ private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra
     } } }
 }
 @Composable private fun ShopPage(m:Store,page:String,back:()->Unit){
-    fun leave(){ m.cover=null;m.hours=null;back() }
+    fun leave(){ m.cover=null;m.hours=null;m.fewer();back() }
     BackHandler(onBack=::leave)
     when(page){
         "sales" -> Sales(m,back)
-        "past" -> Past(m,back)
+        "past" -> Past(m,::leave)
         "cover" -> Cover(m,::leave)
         "phone" -> Phone(m,back)
         "hours" -> { val h=m.hours?:remember { m.hours };if(h!=null) Week(m,h,::leave) }
@@ -334,6 +334,7 @@ private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra
                 if(t.rating>0) Row(Modifier.clearAndSetSemantics { contentDescription="${t.rating} out of 5 stars from the customer" },Arrangement.spacedBy(4.dp)){ Glyph(R.drawable.ic_star,size=20.dp);Text("${t.rating} from the customer") }
             } } }
         }
+        item("older"){ Older(m.older,m::more) }
     }
 }
 @Composable private fun Sales(m:Store,back:()->Unit){

@@ -42,7 +42,7 @@ The shop app has three tabs: Orders, Menu and Shop. **Menu** adds a dish with a 
 
 **Sales** in the Shop tab shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. Below that it shows this week's food at menu prices, Foodify's commission and what the shop keeps. `GET /sales` returns `orders`, `total`, `food` and `commission` in sen for each day from Monday to today, only to that shop's own key.
 
-**Past orders** in the Shop tab lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address.
+**Past orders** in the Shop tab lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address. Orders older than 30 days say "Name removed" ([why](#order-history-and-contact-details)).
 
 **Shop photo** in the Shop tab replaces the big picture on the home screen and the shop's page. It also shows on past orders and rider offers. The shop sees the new photo first and customers only get it after **Use this photo**. `POST /menu` takes a base64 JPEG `photo` without an `item`.
 
@@ -103,7 +103,7 @@ Riders need a phone number and an approved MyKad, face photo, driving licence, r
 
 #### Chat, calls, stars and reports
 
-The customer, shop and rider of an order share one chat and can call each other. When the order ends the chat closes and phone numbers disappear for all of them. Each can then give the others stars. They can report each other at any time, and only an admin sees reports and old chats.
+The customer, shop and rider of an order share one chat and can call each other. When the order ends the chat closes and phone numbers disappear for all of them. Each can then give the others stars. They can report each other at any time, and only an admin sees reports and old chats. A chat is deleted 30 days after its order was placed.
 
 | Request | Who | What it does |
 |---|---|---|
@@ -124,11 +124,19 @@ The service accepts these requests with a rider key:
 | `POST /accept` | Take one order by `id`. One delivery at a time |
 | `POST /papers` | `phone`, or `doc`, `photo` and, if it expires, `until` |
 | `GET /trips` | Trips, cash collected and pay for each day of this week |
-| `GET /orders` | Only this rider's deliveries. Customer details disappear once completed |
+| `GET /orders` | This rider's current delivery and newest 20 past ones. Customer details disappear once completed |
 | `POST /update` | `On the way`, with the shop's pickup `code`, then `Completed` |
 | `POST /release` | Hand an order back before pickup. An admin can do this at any time |
 
 Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code. After five wrong codes a rider can no longer collect that order and must hand it back for someone else. An admin can give them a fresh start with **Remove rider**, which puts the order back on offer. The customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
+
+## Order history and contact details
+
+`GET /orders` sends every order still going and the newest 20 that ended. `GET /orders/40` sends the newest 40, and so on. The customer app, shop app and staff desk ask for 20 more each time someone taps **Show older orders**. Each answer includes the earlier ones again, so nothing is missed or shown twice. An admin gets that many from each shop.
+
+The server clears old contact details when it starts and every hour after that. It covers orders that ended and were placed more than 30 days ago (`KEEP` in `server/api.py`). The phone number, address, map position, route, delivery note and chat are deleted for good, and the name becomes "Customer". Dishes, amounts, commission, rider pay, stars and reports stay, so an admin has 30 days to read the chat behind a report. Notes on a dish stay too, because ordering again uses them. Orders still going are never cleared.
+
+30 days is our own choice. Malaysian law only says [no longer than is required](https://www.linklaters.com/insights/data-protected/data-protected---malaysia), so check it before launch.
 
 ## Live updates
 
@@ -160,4 +168,4 @@ The local staff desk supports price and stock changes, open or pause, issuing sh
 
 ## Before a public pilot
 
-Use test details only. Guest tokens and contact details are stored locally in preferences and the demo database. Clearing app storage loses access to that guest's orders. Plan account recovery, secure token storage, staff authentication, retention controls, audit logs and backup. Add a hosted authenticated HTTPS API, merchant onboarding and full menu editing, verified addresses and delivery zones, courier dispatch and GPS, push notifications, online payments and refunds, support, and operational monitoring. Complete device, accessibility, security, load and release-signing checks before launch.
+Use test details only. Guest tokens and contact details are stored locally in preferences and the demo database. Clearing app storage loses access to that guest's orders. Plan account recovery, secure token storage, staff authentication, a check of how long details are kept, audit logs and backup. Add a hosted authenticated HTTPS API, merchant onboarding and full menu editing, verified addresses and delivery zones, courier dispatch and GPS, push notifications, online payments and refunds, support, and operational monitoring. Complete device, accessibility, security, load and release-signing checks before launch.

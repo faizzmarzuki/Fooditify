@@ -8,7 +8,7 @@ import uuid
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
@@ -32,6 +32,57 @@ class Orders(unittest.TestCase):
         route = ('GET /' if data is None else 'POST /') + path
         with closing(sqlite3.connect(api.DB)) as db, db:
             return api.handle(db, route, user or self.user, data or {})
+
+    def test_past_pages(self):
+        def place(status, user=None, days=0):
+            oid = str(uuid.uuid4())
+            self.call('orders', dict(self.order, id=oid, note='Gate 12'), user)
+            when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='seconds')
+            with closing(sqlite3.connect(api.DB)) as db, db:
+                db.execute("UPDATE orders SET data=json_set(data,'$.status',?,'$.created',?) WHERE id=?", (status, when, oid))
+            return oid
+        live = place('Ready')
+        past = [place(('Completed', 'Cancelled')[n % 2]) for n in range(api.PAGE + 5)][::-1]
+        place('Completed', self.other)
+        ids = lambda path, user=None: [o['id'] for o in self.call(path, user=user)]
+        # An order still going is never pushed out by newer ones that ended.
+        self.assertEqual(ids('orders'), past[:api.PAGE] + [live])
+        self.assertEqual(ids(f'orders/{api.PAGE * 2}'), past + [live])
+        self.assertEqual(ids('orders/3', self.seller)[1:], past[:2] + [live])
+        self.assertEqual(ids('orders/3', api.ADMIN), ids('orders/3', self.seller))
+        for path in ('orders/', 'orders/-1', 'orders/x', 'orders/99999'):
+            with self.assertRaises(ValueError):
+                self.call(path)
+
+    def test_old_details_cleared(self):
+        def place(status, days):
+            oid = str(uuid.uuid4())
+            self.call('orders', dict(self.order, id=oid, name='Aina', note='Gate 12'))
+            self.call('chat', dict(id=oid, text='Call 0123', message=str(uuid.uuid4())))
+            when = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='seconds')
+            with closing(sqlite3.connect(api.DB)) as db, db:
+                db.execute("UPDATE orders SET data=json_set(data,'$.status',?,'$.created',?) WHERE id=?", (status, when, oid))
+            return oid
+        def read():
+            with closing(sqlite3.connect(api.DB)) as db:
+                return ({i: json.loads(d) for i, d in db.execute('SELECT id,data FROM orders')},
+                        [r[0] for r in db.execute('SELECT oid FROM chat')])
+        old = [place(s, api.KEEP + 1) for s in ('Completed', 'Cancelled')]
+        kept = [place('Completed', api.KEEP - 1), place('Ready', api.KEEP + 1)]
+        before, _ = read()
+        api.forget()
+        api.forget()
+        after, chat = read()
+        for oid in old:
+            gone = {k: v for k, v in before[oid].items() if k not in ('phone', 'address', 'to', 'path')}
+            self.assertEqual(after[oid], dict(gone, name='Customer', note=''))
+        for oid in kept:
+            self.assertEqual(after[oid], before[oid])
+        self.assertCountEqual(chat, kept)
+        # Everyone can still open it, and the customer can still rate it.
+        self.call('rate', dict(id=old[0], who='staff', stars=4))
+        for user in (self.user, self.seller, api.ADMIN):
+            self.assertEqual(len(self.call('orders', user=user)), 4)
 
     def test_parallel_retry(self):
         with ThreadPoolExecutor(4) as pool:

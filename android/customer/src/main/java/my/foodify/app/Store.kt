@@ -113,6 +113,11 @@ class Store(app:Application):AndroidViewModel(app) {
             delay(if(offline) 5000 else 300)
         }
     }
+    /** How many past orders to get, and how many the last answer had room for. */
+    private var asked by mutableIntStateOf(20)
+    private var given by mutableIntStateOf(20)
+    val older get()=if(asked>given) null else local.orders.count { !it.active }>=given
+    fun more(){ asked=given+20;seen="";viewModelScope.launch { refresh() } }
     suspend fun refresh(known:String=""){
         val start=++revision
         try {
@@ -122,11 +127,13 @@ class Store(app:Application):AndroidViewModel(app) {
             prune()
             prefs.edit().putString("menu",json.encodeToString(fresh)).apply()
             offline=false
-            val reply=api.send("orders",seen=known)
+            val room=asked
+            val reply=api.send("orders/$room",seen=known)
             val orders=json.decodeFromString<List<Order>>(reply.text)
             if(start!=revision) return
             offline=false
             seen=reply.tag
+            given=room
             save(local.copy(orders=orders))
             if(!busy && orders.any { it.id==local.pending?.id }) finish()
         } catch(e:CancellationException){ throw e }

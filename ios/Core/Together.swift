@@ -43,7 +43,7 @@ struct Together: View {
                             .frame(width:48,height:48).background(p.who == "rider" ? Color.mango : .fill,in:Circle()).accessibilityHidden(true)
                         VStack(alignment:.leading,spacing:0) {
                             Text(p.name).font(.strong)
-                            Text(p.role).font(.small).foregroundStyle(Color.muted)
+                            Text(p.name == p.role ? "Name removed" : p.role).font(.small).foregroundStyle(Color.muted)
                         }.accessibilityElement(children:.combine)
                         Spacer(minLength:0)
                         if live && !p.phone.isEmpty {

@@ -109,6 +109,15 @@ struct Big: View {
         }.buttonStyle(Press()).disabled(!enabled).accessibilityValue(busy ? "Working" : "")
     }
 }
+/// Ends a list of past orders. More is nil while older ones are on their way.
+struct Older: View {
+    let more: Bool?
+    let tap: () -> Void
+    var body: some View {
+        if more == nil { Text("Getting older orders…").foregroundStyle(Color.muted) }
+        else if more == true { Quiet(label:"Show older orders",tap:tap) }
+    }
+}
 struct Quiet: View {
     let label: String
     var icon: String? = nil

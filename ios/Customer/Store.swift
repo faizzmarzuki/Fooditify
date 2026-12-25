@@ -130,6 +130,11 @@ enum Place: Hashable { case saved, bag, shop(String) }
             try? await Task.sleep(for:offline ? .seconds(5) : .milliseconds(300))
         }
     }
+    /// How many past orders to get, and how many the last answer had room for.
+    @Published private var asked = 20
+    @Published private var given = 20
+    var older: Bool? { asked > given ? nil : local.orders.count { !$0.active } >= given }
+    func more() { asked = given+20; seen = ""; Task { await refresh() } }
     func refresh(_ known: String = "") async {
         revision += 1
         let start = revision
@@ -140,10 +145,12 @@ enum Place: Hashable { case saved, bag, shop(String) }
             prune()
             UserDefaults.standard.set(try JSONEncoder().encode(fresh), forKey:"catalog")
             offline = false
-            let reply = try await api.send("orders", seen:known)
+            let room = asked
+            let reply = try await api.send("orders/\(room)", seen:known)
             let history = try JSONDecoder().decode([Order].self, from:reply.data)
             guard revision == start else { return }
             seen = reply.tag
+            given = room
             local.orders = history
             offline = false
             if !busy, let pending = local.pending, history.contains(where: { $0.id == pending.id }) {
