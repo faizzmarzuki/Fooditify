@@ -162,3 +162,34 @@ class HTTP(unittest.TestCase):
                     self.assertEqual(bad.exception.code, 400)
                 finally:
                     server.shutdown()
+
+    def test_hourly_limit(self):
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(api, 'text') as text, mock.patch.dict(api.counted, clear=True), \
+                mock.patch.dict(api.HOURLY, {'/code': 5}):
+            api.DB = work + '/limit.sqlite'
+            api.initialize()
+            with api.ThreadingHTTPServer(('127.0.0.1', 0), api.Handler) as server, ThreadPoolExecutor(12) as pool:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+
+                def ask(n, through=None):
+                    # Another number and key every time, as someone running up our bill would.
+                    request = Request(f'http://127.0.0.1:{server.server_port}/code', json.dumps(dict(phone=f'01112{n:06}')).encode(),
+                                      dict({'Authorization': 'Bearer ' + str(uuid.uuid4())}, **({'X-Forwarded-For': through} if through else {})))
+                    try:
+                        with urlopen(request, timeout=10) as reply:
+                            return reply.status
+                    except HTTPError as e:
+                        return json.load(e)['error']
+                try:
+                    # At once, and claiming to be someone else each time. The proxy adds the real address last.
+                    got = list(pool.map(lambda n: ask(n, f'9.9.9.{n}, 1.2.3.4'), range(12)))
+                    self.assertEqual((got.count(200), text.call_count), (5, 5))
+                    self.assertIn('Try again in an hour', next(g for g in got if g != 200))
+                    self.assertEqual([ask(20, '1.2.3.5'), ask(21)], [200, 200])  # Others can still sign in.
+                    six = [ask(30 + n, f'2001:db8:1:2::{n + 1}') for n in range(6)]  # One home, many addresses.
+                    self.assertEqual((six[:5], six[5] == 200, ask(40, '2001:db8:1:3::1')), ([200] * 5, False, 200))
+                    self.assertEqual((ask(41, '::ffff:5.5.5.5'), ask(42, '::ffff:1.2.3.4') == 200), (200, False))
+                    with mock.patch.object(api, 'hour', 0):  # The next hour.
+                        self.assertEqual(ask(50, '1.2.3.4'), 200)
+                finally:
+                    server.shutdown()

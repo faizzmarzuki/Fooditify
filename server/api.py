@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import html
+import ipaddress
 import itertools
 import json
 import math
@@ -50,6 +51,11 @@ PAYING, ANSWER = 15, 10
 TURN, LONELY = 30, 300
 # When each rider's app last asked for offers. One that stopped asking, with its rider still online, holds nothing back.
 asked = {}
+# Requests an hour from one internet address. Phones on mobile data share addresses, so this is more than one person needs.
+# shortcut: kept in memory, so a restart or a second server starts from zero, share it once there are two
+HOURLY = {'/code': 20, '/apply': 5}
+hour, counted = 0, {}
+counting = threading.Lock()
 # Twilio, as account:token:sender. Without it codes are printed here, which only suits development.
 SMS = os.getenv('FOODIFY_TWILIO', '')
 HELP = ROOT / 'help.json'
@@ -606,7 +612,6 @@ def text(phone, words):
 
 def code(db, phone):
     """Text someone a new code: at most one a minute and five a day."""
-    # shortcut: limited per number only, add a limit per caller before this is on the internet
     row = db.execute('SELECT at,day,sent FROM codes WHERE phone=?', (phone,)).fetchone() or (0, '', 0)
     sent = row[2] if row[1] == str(today()) else 0
     require(time.time() - row[0] >= 60, 'Wait a minute before asking for another code')
@@ -1000,7 +1005,6 @@ def handle(db, route, key, body):
         require(not staff, 'Access denied')
         return erase(db, key, buyer, rider)
     if route == 'POST /apply':
-        # shortcut: one from each phone and no other limit, add one per caller before this is on the internet
         shop = {k: ' '.join(body[k].split()) for k in ('shop', 'name', 'area')}
         require(all(1 <= len(v) <= 80 for v in shop.values()), 'Fill in every field, in up to 80 letters')
         db.execute('INSERT OR REPLACE INTO applies VALUES(?,?)', (owner, json.dumps(dict(shop, phone=mobile(body['phone']), at=int(time.time())))))
@@ -1276,6 +1280,24 @@ def answer(route, key, body, seen):
             changed.wait_for(lambda: changes != start, min(left, 5))
 
 
+def limit(path, caller):
+    """Count a request that costs us money or someone's time, and refuse it over the HOURLY limit."""
+    global hour
+    try:
+        ip = ipaddress.ip_address(caller)
+        ip = getattr(ip, 'ipv4_mapped', None) or ip
+        # One home or phone gets a whole /64 of IPv6 addresses.
+        caller = str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+    except ValueError:
+        pass
+    with counting:
+        if hour != time.time() // 3600:
+            hour = time.time() // 3600
+            counted.clear()
+        counted[path, caller] = counted.get((path, caller), 0) + 1
+        require(counted[path, caller] <= HOURLY[path], 'Too many requests from your connection. Try again in an hour.')
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 30  # Seconds a phone may go silent while sending or receiving.
 
@@ -1313,6 +1335,10 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw) if size else {}
             require(isinstance(body, dict), 'Expected object')
             key = self.headers.get('Authorization', '').removeprefix('Bearer ')
+            if self.command == 'POST' and self.path in HOURLY:
+                # Only a proxy on this computer can reach us, and it adds the caller last. Anything before that is the caller's own claim.
+                through = ','.join(self.headers.get_all('X-Forwarded-For', [])).split(',')[-1].strip()
+                limit(self.path, through or self.client_address[0])
             data, tag = answer(self.command + ' ' + self.path, key, body, self.headers.get('If-None-Match'))
             self.reply(200, data, tag=tag)
         except ConnectionError:
