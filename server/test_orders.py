@@ -23,9 +23,9 @@ class Orders(unittest.TestCase):
         api.initialize()
         self.user = str(uuid.uuid4())
         self.other = str(uuid.uuid4())
-        self.order = dict(id=str(uuid.uuid4()), shop='burger', qty=dict(burger=1, fries=1),
+        self.order = dict(id=str(uuid.uuid4()), shop='burger', qty=dict(burger=2, fries=2),
                           name='Test', phone='0123456789', address='Unit 7, KLCC', note='',
-                          pickup=False, total=2340, promo='FEAST5', to=[3.158, 101.712])
+                          pickup=False, total=4880, promo='FEAST5', to=[3.158, 101.712])
         self.seller = self.call('assign', dict(shop='burger'), api.ADMIN)['token']
 
     def call(self, path, data=None, user=None):
@@ -43,9 +43,9 @@ class Orders(unittest.TestCase):
 
     def test_delivery(self):
         order = self.call('orders', self.order)
-        self.assertEqual(order['total'], 2340)
+        self.assertEqual(order['total'], 4880)
         self.assertEqual(self.call('orders', user=self.other), [])
-        self.assertEqual(self.call('orders', user=self.seller), [dict(order, commission=381)])
+        self.assertEqual(self.call('orders', user=self.seller), [dict(order, commission=762)])
         change = dict(id=order['id'], status='Preparing')
         with self.assertRaises(ValueError):
             self.call('update', change)
@@ -58,7 +58,7 @@ class Orders(unittest.TestCase):
             self.call('update', dict(change, status='Cancelled'))
 
     def test_pickup(self):
-        o = self.call('orders', dict(self.order, pickup=True, total=2040, address=''))
+        o = self.call('orders', dict(self.order, pickup=True, total=4580, address=''))
         for stage in ['Preparing','Ready','Completed']:
             self.call('update', dict(id=o['id'], status=stage), self.seller)
         self.assertEqual(self.call('orders')[0]['status'], 'Completed')
@@ -75,6 +75,18 @@ class Orders(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.call('orders', dict(self.order, **change))
         self.assertEqual(self.call('orders'), [])
+
+    def test_promo(self):
+        def order(price, total, promo='FEAST5'):
+            self.call('menu', dict(shop='burger', item='burger', price=price), self.seller)
+            return self.call('orders', dict(self.order, id=str(uuid.uuid4()), qty=dict(burger=1), promo=promo, pickup=True, total=total))
+        with self.assertRaisesRegex(ValueError, 'RM 50'):
+            order(4999, 4499)
+        self.assertEqual([order(4999, 4999, '')['total'], order(5000, 4500)['total']], [4999, 4500])
+        # The smallest order with the code still covers the rider or walker, however far it is.
+        for kind, far in (('rider', 121), ('walker', 16)):
+            for km in (n / 10 for n in range(far)):
+                self.assertGreaterEqual(api.delivery(dict(fee=0), km) + 5000 * api.COMMISSION // 100 - 500, api.pay(kind, km))
 
     def test_seller_and_availability(self):
         with self.assertRaises(ValueError):
@@ -213,8 +225,8 @@ class Orders(unittest.TestCase):
         carry(mine, 'all')
         self.call('release', dict(id=carry(mine)), mine)
         carry(mine)  # Accepted, and still in hand.
-        self.assertEqual(self.call('trips', user=mine)[-1], dict(orders=2, total=4680, pay=1000))
-        self.assertEqual(self.call('trips', user=other)[-1], dict(orders=1, total=2340, pay=500))
+        self.assertEqual(self.call('trips', user=mine)[-1], dict(orders=2, total=9760, pay=1000))
+        self.assertEqual(self.call('trips', user=other)[-1], dict(orders=1, total=4880, pay=500))
         for user in (self.user, self.seller, api.ADMIN):
             with self.subTest(user=user[:4]), self.assertRaises((ValueError, KeyError)):
                 self.call('trips', user=user)
@@ -243,25 +255,25 @@ class Orders(unittest.TestCase):
         far = dict(self.order, to=[shop['lat'] + .03, shop['lng']])  # 4.3 km, so three further km.
         with self.assertRaisesRegex(ValueError, 'Price changed'):
             self.call('orders', far)
-        self.assertEqual(self.call('orders', dict(far, total=2580))['total'], 2580)
-        self.call('orders', dict(far, id=str(uuid.uuid4()), pickup=True, total=2040))
+        self.assertEqual(self.call('orders', dict(far, total=5120))['total'], 5120)
+        self.call('orders', dict(far, id=str(uuid.uuid4()), pickup=True, total=4580))
 
     def test_commission(self):
-        # RM 18.90 and RM 6.50 of food. The discount and the delivery fee don't change the commission, and part of a sen goes to the shop.
+        # Two at RM 18.90 and two at RM 6.50. The discount and the delivery fee don't change the commission, and part of a sen goes to the shop.
         mine = self.call('orders', self.order)
         self.assertNotIn('commission', mine)
         ticket = next(o for o in self.call('orders', user=self.seller) if o['id'] == mine['id'])
-        self.assertEqual((ticket['food'], ticket['commission']), (2540, 381))
+        self.assertEqual((ticket['food'], ticket['commission']), (5080, 762))
         self.assertEqual([next(s for s in self.call('menu', user=u) if s['id'] == 'burger').get('commission') for u in (self.user, self.seller)], [None, 15])
         rider, before = self.rider(), self.call('sales', user=self.seller)[-1]
         self.assertEqual((before['food'], before['commission']), (0, 0))
         self.call('update', dict(id=mine['id'], status='Cancelled'), self.seller)
         with patch.object(api, 'COMMISSION', 20):
-            oid = self.cooking(pickup=True, total=2040)
+            oid = self.cooking(pickup=True, total=4580)
         self.call('update', dict(id=oid, status='Ready'), self.seller)
         self.call('update', dict(id=oid, status='Completed'), self.seller)
         # Only what was handed over counts, at the percent it was ordered at.
-        self.assertEqual(self.call('sales', user=self.seller)[-1], dict(orders=1, total=2040, food=2540, commission=508))
+        self.assertEqual(self.call('sales', user=self.seller)[-1], dict(orders=1, total=4580, food=5080, commission=1016))
         oid = self.cooking()
         self.call('accept', dict(id=oid), rider)
         self.assertNotIn('commission', next(o for o in self.call('orders', user=rider) if o['id'] == oid))
@@ -272,7 +284,7 @@ class Orders(unittest.TestCase):
         rider, line = self.rider(), [a, [a[0] + .02, a[1]], b]
 
         def carried():
-            oid = self.cooking(to=b, total=2500)
+            oid = self.cooking(to=b, total=5040)
             self.call('accept', dict(id=oid), rider)
             self.call('update', dict(id=oid, status='Ready'), self.seller)
             code = next(o['code'] for o in self.call('orders', user=self.seller) if o['id'] == oid)
@@ -302,14 +314,14 @@ class Orders(unittest.TestCase):
             self.assertEqual(seen(self.user)['step'], step)
         self.call('update', dict(id=oid, status='Completed'), rider)
         with patch.object(api, 'ROUTES', 'http://roads'), patch('urllib.request.urlopen', side_effect=OSError):
-            oid = self.cooking(to=b, total=2500)
+            oid = self.cooking(to=b, total=5040)
         self.assertFalse(seen(self.user)['road'])
 
     def test_walker_and_rider(self):
         home = api.SHOPS['burger']
         near, far = [home['lat'] + .005, home['lng']], [home['lat'] + .03, home['lng']]
         walker, rider = self.rider(kind='walker'), self.rider()
-        close, away = self.cooking(to=near), self.cooking(to=far, total=2580)
+        close, away = self.cooking(to=near), self.cooking(to=far, total=5120)
         self.assertEqual([(o['id'], o['km'], o['pay']) for o in self.call('offers', user=walker)], [(close, .7, 430)])
         self.assertEqual([o['pay'] for o in self.call('offers', user=rider)], [500, 684])
         with self.assertRaisesRegex(ValueError, 'no longer available'):
@@ -576,7 +588,7 @@ class Orders(unittest.TestCase):
     def test_rider_limits(self):
         off, on = self.rider(online=False), self.rider()
         one, two = self.cooking(), self.cooking()
-        self.cooking(pickup=True, total=2040)
+        self.cooking(pickup=True, total=4580)
         self.assertEqual(self.call('offers', user=off), [])
         self.assertEqual({o['id'] for o in self.call('offers', user=on)}, {one, two})
         with self.assertRaisesRegex(ValueError, 'online'):

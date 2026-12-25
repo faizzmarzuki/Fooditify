@@ -307,8 +307,9 @@ def checkout(body, shop, way):
         place.update(way, to=body['to'])
         # Not the road's length, which the phone can't know when it shows the fee.
         fee = delivery(shop, distance(place['from'], body['to']))
-    require(body['promo'] == '' or (body['promo'] == 'FEAST5' and subtotal >= 2500),
-            'FEAST5 requires RM 25 in food')
+    # Below this, the fee and commission don't cover the discount and the rider. The customer apps use the same amount.
+    require(body['promo'] == '' or (body['promo'] == 'FEAST5' and subtotal >= 5000),
+            'FEAST5 needs RM 50 of food')
     total = subtotal + fee - (500 if body['promo'] else 0)
     require(total == body['total'], 'Price changed. Refresh and review your bag.')
     fields = {}

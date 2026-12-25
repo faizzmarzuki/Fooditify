@@ -56,7 +56,9 @@ class Store(app:Application):AndroidViewModel(app) {
     val count get()=bag.qty.values.sum()
     val subtotal get()=lines.sumOf { it.unit*it.n }
     val fee get()=shop?.takeIf { !bag.pickup && !it.tooFar }?.fee?:0
-    val discount get()=if(bag.promo=="FEAST5" && subtotal>=2500) 500 else 0
+    /** Food FEAST5 needs, in sen. The server checks the same amount. */
+    val feast=5000
+    val discount get()=if(bag.promo=="FEAST5" && subtotal>=feast) 500 else 0
     val total get()=subtotal+fee-discount
     /** The customer's door. A new address needs a new look at the pin. */
     val home get()=bag.to?.takeIf { bag.pinned==bag.address.trim() }
@@ -165,7 +167,9 @@ class Store(app:Application):AndroidViewModel(app) {
                     }
                     api.request<Order>("update",body.toString())
                 } else {
-                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total,to=if(bag.pickup) null else home)))
+                    if(local.pending==null) save(local.copy(pending=bag.copy(total=total,to=if(bag.pickup) null else home,
+                        // Too little food for FEAST5 is no reason to refuse the order.
+                        promo=if(bag.promo=="FEAST5" && discount==0) "" else bag.promo)))
                     api.request<Order>("orders",json.encodeToString(local.pending)).also { finish() }
                 }
                 revision++

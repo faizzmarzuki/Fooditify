@@ -330,7 +330,8 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
             Contact(m)
             Entry("Instructions for the kitchen",m.bag.note,lines=3){m.bag=m.bag.copy(note=it)}
             Entry("Promo code (FEAST5)",m.bag.promo){m.bag=m.bag.copy(promo=it.uppercase())}
-            if(m.bag.promo!="" && m.discount==0) Mark("Use FEAST5 with RM 25 or more, or clear the code.",false)
+            if(m.bag.promo=="FEAST5" && m.discount==0) Text("Add "+rm(m.feast-m.subtotal)+" of food to get RM 5 off.",color=palette.muted)
+            else if(m.bag.promo!="" && m.discount==0) Mark("Use FEAST5, or clear the code.",false)
             HorizontalDivider()
             Cost("Food",m.subtotal);if(!m.bag.pickup && !s.tooFar) Cost("Delivery, "+(s.km?.let { "$it km" }?:"first ${s.rate.free} km"),m.fee)
             if(m.discount>0) Cost("Savings",-m.discount)
@@ -523,7 +524,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                                         Box(Modifier.padding(top=24.dp).fillMaxWidth().clip(Round).background(Mango).clickable(!on){ m.bag=m.bag.copy(promo="FEAST5") }){
                                             Box(Modifier.matchParentSize(),contentAlignment=Alignment.CenterEnd){ Photo("sushi",Modifier.width(110.dp).fillMaxHeight()) }
                                             Column(Modifier.padding(16.dp).padding(end=110.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                                                Text("RM 5 off food from RM 25",style=Type.strong,color=OnMango)
+                                                Text("RM 5 off food from RM 50",style=Type.strong,color=OnMango)
                                                 Text(if(on) "FEAST5 is in your bag" else "Tap to use FEAST5",style=Type.label,color=OnMango)
                                             }
                                         }

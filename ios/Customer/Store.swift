@@ -72,7 +72,9 @@ enum Place: Hashable { case saved, bag, shop(String) }
     }
     var subtotal: Int { lines.reduce(0) { $0 + $1.unit * $1.n } }
     var fee: Int { bag.pickup || shop?.tooFar == true ? 0 : shop?.fee ?? 0 }
-    var discount: Int { bag.promo == "FEAST5" && subtotal >= 2500 ? 500 : 0 }
+    /// Food FEAST5 needs, in sen. The server checks the same amount.
+    let feast = 5000
+    var discount: Int { bag.promo == "FEAST5" && subtotal >= feast ? 500 : 0 }
     var total: Int { subtotal + fee - discount }
     private var address: String { bag.address.trimmingCharacters(in:.whitespaces) }
     /// The customer's door. A new address needs a new look at the pin.
@@ -190,6 +192,8 @@ enum Place: Hashable { case saved, bag, shop(String) }
                 b.total = total
                 if local.pending == nil {
                     b.to = b.pickup ? nil : home
+                    // Too little food for FEAST5 is no reason to refuse the order.
+                    if b.promo == "FEAST5" && discount == 0 { b.promo = "" }
                     local.pending = b
                 }
                 result = try await api.request("orders", JSONEncoder().encode(local.pending))

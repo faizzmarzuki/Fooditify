@@ -118,7 +118,8 @@ struct Content: View {
                 contact
                 Entry(label:"Instructions for the kitchen",text:$m.local.bag.note,lines:3)
                 Entry(label:"Promo code (FEAST5)",text:Binding(get:{ m.bag.promo },set:{ m.local.bag.promo = $0.uppercased() }))
-                if !m.bag.promo.isEmpty && m.discount == 0 { Mark(text:"Use FEAST5 with RM 25 or more, or clear the code.",good:false) }
+                if m.bag.promo == "FEAST5" && m.discount == 0 { Text("Add \(rm(m.feast-m.subtotal)) of food to get RM 5 off.").foregroundStyle(Color.muted) }
+                else if !m.bag.promo.isEmpty && m.discount == 0 { Mark(text:"Use FEAST5, or clear the code.",good:false) }
                 Divider()
                 VStack(spacing:8) {
                     cost("Food",m.subtotal); if !m.bag.pickup && !s.tooFar { cost("Delivery, "+(s.km.map { "\($0) km" } ?? "first \((s.rate ?? Rate()).free) km"),m.fee) }
@@ -273,7 +274,7 @@ struct Content: View {
                     let on = m.bag.promo == "FEAST5"
                     Button { m.local.bag.promo = "FEAST5" } label: {
                         VStack(alignment:.leading,spacing:2) {
-                            Text("RM 5 off food from RM 25").font(.strong)
+                            Text("RM 5 off food from RM 50").font(.strong)
                             Text(on ? "FEAST5 is in your bag" : "Tap to use FEAST5").font(.label)
                         }.foregroundStyle(Color.onMango).padding(16).padding(.trailing,110).frame(maxWidth:.infinity,alignment:.leading)
                             .background(alignment:.trailing) { Photo(id:"sushi").frame(width:110) }.background(Color.mango).clipShape(round)
