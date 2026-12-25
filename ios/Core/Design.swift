@@ -62,13 +62,12 @@ struct Swap<V: View>: View {
 /// A photo that ships with the app, or one a shop added, which is kept on the phone after the first look.
 struct Photo: View {
     let id: String
-    var logo = false
     @State private var fetched: UIImage?
     @MainActor private static let cache = NSCache<NSString, UIImage>()
 
     private var photo: UIImage? {
         if let cached = Self.cache.object(forKey:id as NSString) { return cached }
-        guard let path = Bundle.main.path(forResource:id, ofType:logo ? "png" : "jpg"),
+        guard let path = Bundle.main.path(forResource:id, ofType:"jpg"),
               let loaded = UIImage(contentsOfFile:path) else { return nil }
         Self.cache.setObject(loaded, forKey:id as NSString)
         return loaded
@@ -78,14 +77,14 @@ struct Photo: View {
         GeometryReader { g in
             if let photo = photo ?? fetched {
                 Image(uiImage:photo)
-                    .resizable().aspectRatio(contentMode:logo ? .fit : .fill)
+                    .resizable().aspectRatio(contentMode:.fill)
                     .frame(width:g.size.width,height:g.size.height).clipped()
                     .accessibilityHidden(true).transition(.opacity)
             } else { Color.fill }
         }
         .task(id:id) {
             fetched = nil
-            guard !logo, photo == nil, let url = URL(string:API.base+"photo/"+id) else { return }
+            guard photo == nil, let url = URL(string:API.base+"photo/"+id) else { return }
             while !Task.isCancelled {
                 if let (data,_) = try? await URLSession.shared.data(from:url), let image = UIImage(data:data) {
                     Self.cache.setObject(image,forKey:id as NSString)
@@ -98,11 +97,11 @@ struct Photo: View {
     }
 }
 
+/// The app's mascot and name, from each app's own Assets.xcassets.
 struct Wordmark: View {
-    @Environment(\.colorScheme) private var scheme
+    let height: CGFloat
     var body: some View {
-        Photo(id:scheme == .dark ? "foodify_light" : "foodify",logo:true)
-            .accessibilityElement(children:.ignore).accessibilityLabel("Foodify")
+        Image("Logo").resizable().scaledToFit().frame(height:height).accessibilityLabel("Foodify")
     }
 }
 

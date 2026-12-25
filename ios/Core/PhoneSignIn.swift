@@ -27,7 +27,7 @@ struct PhoneSignIn: View {
             Swap(key:step.rawValue) { VStack(alignment:.leading,spacing:16) {
                 switch step {
                 case .phone:
-                    Wordmark().frame(width:120,height:46)
+                    Wordmark(height:36)
                     Art(name:art).frame(maxWidth:.infinity).frame(height:200)
                     Title(title:title,detail:detail)
                     field(Entry(label:"Mobile number",text:$phone,keys:.phonePad,before:"+60",content:.telephoneNumber),.phone)

@@ -1,5 +1,6 @@
 <resources>
     <color name="night">#141312</color>
+    <color name="logo">#F5F4F2</color>
     <style name="Theme.Foodify" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/night</item>
     </style>

@@ -55,7 +55,7 @@ struct Profile: View {
                 }
             }
             VStack(spacing:4) {
-                Wordmark().frame(width:110,height:42)
+                Wordmark(height:32)
                 Text("Version "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "")).font(.small).foregroundStyle(Color.muted)
             }.frame(maxWidth:.infinity).padding(.top,16)
         }

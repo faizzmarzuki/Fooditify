@@ -30,7 +30,7 @@ import my.foodify.core.R
             } }
         }
         else -> Column(Modifier.fillMaxSize().systemBarsPadding(),horizontalAlignment=Alignment.CenterHorizontally){
-            Wordmark(Modifier.padding(top=16.dp).size(130.dp,50.dp))
+            Wordmark(44.dp,Modifier.padding(top=16.dp))
             // The picture gets whatever the words and buttons leave.
             Art(R.drawable.welcome,Modifier.widthIn(max=650.dp).weight(1f).padding(16.dp))
             Column(Modifier.widthIn(max=650.dp).padding(16.dp,0.dp,16.dp,12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

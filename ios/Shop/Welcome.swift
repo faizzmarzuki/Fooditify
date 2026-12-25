@@ -9,7 +9,7 @@ struct Welcome: View {
     var body: some View {
         NavigationStack(path:$pages) {
             Page {
-                Wordmark().frame(width:120,height:46)
+                Wordmark(height:36)
                 Art(name:"shop-welcome").frame(maxWidth:.infinity).frame(height:240)
                 Title(title:"Your shop on Foodify",detail:"Take orders, cook, and hand them to a rider, all from this screen.")
             } controls: {

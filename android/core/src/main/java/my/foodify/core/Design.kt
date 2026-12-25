@@ -4,6 +4,7 @@ package my.foodify.core
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,6 +90,8 @@ private val type=Typography(
         surfaceContainerHigh=p.high,surfaceContainerHighest=p.top,outline=p.muted,outlineVariant=p.line,
         inverseSurface=p.ink,inverseOnSurface=p.surface,inversePrimary=Mango))
 }
-@Composable fun Wordmark(modifier:Modifier){
-    Image(painterResource(if(isSystemInDarkTheme()) R.drawable.foodify_light else R.drawable.foodify),"Foodify",modifier)
+/** The app's mascot and name. Shop and rider replace core's logo.xml with their own. */
+@Composable fun Wordmark(height:Dp,modifier:Modifier=Modifier){
+    val logo=painterResource(R.drawable.logo)
+    Image(logo,"Foodify",modifier.size(height*(logo.intrinsicSize.width/logo.intrinsicSize.height),height))
 }

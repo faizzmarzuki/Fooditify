@@ -63,7 +63,7 @@ import my.foodify.app.R as Own
             Problem(m.error)
         }
         Column(Modifier.fillMaxWidth().padding(top=16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Wordmark(Modifier.size(110.dp,42.dp))
+            Wordmark(32.dp)
             Text("Version $version",color=palette.muted,style=Type.small)
         }
     }

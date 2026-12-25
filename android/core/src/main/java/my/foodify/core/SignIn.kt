@@ -87,7 +87,10 @@ private fun spaced(phone:String)="+60 "+phone.take(2)+"-"+phone.drop(2).dropLast
                 // Typing needs the room.
                 @OptIn(ExperimentalLayoutApi::class) val typing=WindowInsets.isImeVisible
                 AnimatedVisibility(!typing,enter=expandVertically(Motion.move())+fadeIn(Motion.fade()),exit=shrinkVertically(Motion.move())+fadeOut(Motion.fade())){
-                    Art(art,Modifier.fillMaxWidth().height(220.dp))
+                    Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
+                        Wordmark(36.dp)
+                        Art(art,Modifier.fillMaxWidth().height(220.dp))
+                    }
                 }
                 Title(title,detail)
                 Entry("Mobile number",phone,keys=KeyboardOptions(keyboardType=KeyboardType.Phone,imeAction=ImeAction.Done),lead="+60",fills=ContentType.PhoneNumber,

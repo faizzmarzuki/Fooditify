@@ -12,7 +12,7 @@ See it moving: open `design/index.html` through any local web server, for exampl
 | Shop app | SwiftUI and Compose apps: ask to join, sign in with a shop key, ringing new orders with a countdown, kitchen board, handover, open and pause, sales, past orders, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out, weekly statements | Ringing with the phone locked |
 | Rider app | SwiftUI and Compose apps: sign up by phone, one map for going online, offers and trips, documents, trips and pay, chat, calls, stars and reports, nearest rider first, photo at the door, problems, weekly statements | Sending riders their money |
 | Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles, phone accounts, payments through Stripe, Curlec or HitPay | Hosting, an SMS provider |
-| Design | One set of colours, type, shapes, motion and controls in both cores, used on every screen | Brand font |
+| Design | One set of colours, type, shapes, motion and controls in both cores, used on every screen. A mascot, logo and icon for each app | |
 | Map | Foodify's own style on OpenStreetMap, the same in all six apps | Our own tile and routing servers |
 
 Keep: the price checks, safe order retry and guest ordering in `server/api.py` and both `Store` files. They work and are tested.
@@ -39,7 +39,9 @@ Keep: the price checks, safe order retry and guest ordering in `server/api.py` a
 
 **Each phone feels like itself.** iOS uses filled fields and Liquid Glass. Android follows Material 3: outlined fields, buttons that tighten their corners when pressed (16 to 12, second buttons 12 to 8), and rows joined in groups with 16 outer corners, 4 inner corners and 2 between them. Main buttons are 56 high there, second ones 40 with a 48 touch area. The sources are in [design/RESEARCH.md](design/RESEARCH.md#android).
 
-App icons: Foodify is mango, Foodify Shop is brown (`#523700`), Foodify Rider is red (`#D7371B`). The wordmark is brown, or cream (`#FFEFC7`) in dark mode. Never show state by colour alone.
+**Logo:** each app has its own mascot beside the word Foodify, set straight in Caprasimo: a hungry bowl for customers, the bowl under an awning for shops, and the bowl on a scooter for riders. The mascot is also the app icon, on white, or on `#141312` for iPhone's dark icons. The word and the dark parts are ink, so they turn light in dark mode. Faces stay dark. Change the masters in `design/brand/`, then run `build.py` there. Leave clear space around the logo, and never curve it or put it on mango.
+
+Never show state by colour alone.
 
 **Type:** the system font on both platforms, in seven sizes.
 
@@ -53,7 +55,7 @@ App icons: Foodify is mango, Foodify Shop is brown (`#523700`), Foodify Rider is
 | label | 14 medium | Subheadline | Status, chips |
 | small | 13, 20 line | Footnote | Details |
 
-A brand font can replace it later in one file per platform. All sizes follow the phone's text-size setting.
+Caprasimo is only for the logo. All sizes follow the phone's text-size setting.
 
 **Illustrations:** one cast of people, the smiling bag and the red scooter, in 33 scenes that move in the apps. They are original: friendly like the big delivery apps, but not a copy of anyone's. Add a scene in `design/illustrations/build.py`, its movement in `motion.py`, and rerun `build.py`. `build.py --check` tells you if the two no longer match.
 
@@ -87,7 +89,6 @@ A brand font can replace it later in one file per platform. All sizes follow the
 | search-empty | Nothing found |
 | sold-out | Dish or shop has run out |
 | trips-empty | Rider: no trips yet |
-| icon-customer, icon-shop, icon-rider | Masters for the app icons |
 
 ## The work
 
@@ -102,7 +103,7 @@ A brand font can replace it later in one file per platform. All sizes follow the
 - [x] Server: add a rider role, assignment, a pickup code and rider location. Once a rider is assigned, only they can mark the order picked up or delivered.
 - [x] Server: replace the 8-second polling with live updates.
 - [x] Add the design tokens and illustrations to both cores, light and dark.
-- [ ] Choose a brand font, if the system font turns out not to be enough.
+- [x] Choose a logo font (Caprasimo), and give each app its mascot, logo and icon.
 - [x] Limit wrong pickup-code attempts to five per rider on each order.
 
 **Done when** all six apps launch showing the shared design, and server tests prove a rider cannot read or change another rider's order.

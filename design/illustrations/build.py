@@ -2,8 +2,7 @@
 
 Writes the SVG masters here, vector drawables for Android and asset catalogs for iOS.
 Name one or more scenes to draw only those: python3 design/illustrations/build.py welcome payment
-App icons are only written when named, from their hand-drawn masters: icon-customer icon-shop icon-rider.
-Their iOS PNGs need macOS, which converts them with sips.
+Logos and app icons come from design/brand/build.py.
 
 Every scene is built from the same cast, bag, scooter and food in kit.py, so new scenes match.
 motion.py says how each scene moves. Add --check to see that the motion files both apps share are current.
@@ -12,7 +11,6 @@ Group classes (wheel, bob, steam, float, road) mark the parts design/index.html 
 """
 import json
 import re
-import subprocess
 import sys
 from xml.etree import ElementTree
 from pathlib import Path
@@ -369,17 +367,14 @@ DRAWABLE = ROOT / 'android/core/src/main/res/drawable'
 ART = ROOT / 'ios/Core/Art.xcassets'
 
 
-def drawable(node, icon=False):
+def drawable(node):
     """One SVG element as Android vector drawable markup."""
     tag, a = node.tag.split('}')[1], node.attrib
     n = {k: float(v) for k, v in a.items() if re.fullmatch(r'-?[\d.]+', v)}
     if tag == 'clipPath':
         return f'<clip-path android:pathData="{node[0].get("d")}"/>'
     if tag in ('g', 'svg'):
-        body = ''.join(drawable(k) for k in list(node)[1 if icon else 0:])
-        if icon:
-            # Launchers crop to the middle, so shrink the subject into the safe area.
-            return f'<group android:pivotX="512" android:pivotY="512" android:scaleX="0.68" android:scaleY="0.68">{body}</group>'
+        body = ''.join(drawable(k) for k in node)
         t = {k: v.split() for k, v in re.findall(r'(\w+)\(([^)]*)\)', a.get('transform', ''))}
         if not t:
             return f'<group>{body}</group>' if 'clip-path' in a else body
@@ -584,31 +579,17 @@ def animate(name, w, h, svg):
 
 
 def export(name, w, h, svg):
-    icon = name.startswith('icon-')
-    wide, high = (108, 108) if icon else (320, round(320*h/w))
+    wide, high = 320, round(320*h/w)
     DRAWABLE.mkdir(parents=True, exist_ok=True)
     (DRAWABLE / (name.replace('-', '_') + '.xml')).write_text(
         f'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{wide}dp" android:height="{high}dp" '
-        f'android:viewportWidth="{w}" android:viewportHeight="{h}">{drawable(ElementTree.fromstring(svg), icon)}</vector>\n')
+        f'android:viewportWidth="{w}" android:viewportHeight="{h}">{drawable(ElementTree.fromstring(svg))}</vector>\n')
     info = {'author': 'xcode', 'version': 1}
-    if icon:
-        app = ROOT / 'ios' / name[5:].capitalize() / 'Assets.xcassets'
-        folder, image = app / 'AppIcon.appiconset', {'filename': 'Icon.png', 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}
-        catalog, extra = app, {}
-    else:
-        folder, image = ART / f'{name}.imageset', {'filename': f'{name}.svg', 'idiom': 'universal'}
-        catalog, extra = ART, {'properties': {'preserves-vector-representation': True}}
+    folder, image = ART / f'{name}.imageset', {'filename': f'{name}.svg', 'idiom': 'universal'}
     folder.mkdir(parents=True, exist_ok=True)
-    (catalog / 'Contents.json').write_text(json.dumps({'info': info}) + '\n')
-    (folder / 'Contents.json').write_text(json.dumps({'images': [image], 'info': info, **extra}) + '\n')
-    if icon:
-        # By way of JPEG, which drops the alpha channel the App Store rejects.
-        flat = folder / 'Icon.jpg'
-        for kind, source, target in (('jpeg', OUT / f'{name}.svg', flat), ('png', flat, folder / 'Icon.png')):
-            subprocess.run(['sips', '-s', 'format', kind, '-s', 'formatOptions', '100', source, '--out', target], check=True, capture_output=True)
-        flat.unlink()
-    else:
-        (folder / f'{name}.svg').write_text(svg)
+    (ART / 'Contents.json').write_text(json.dumps({'info': info}) + '\n')
+    (folder / 'Contents.json').write_text(json.dumps({'images': [image], 'info': info, 'properties': {'preserves-vector-representation': True}}) + '\n')
+    (folder / f'{name}.svg').write_text(svg)
 
 
 if __name__ == '__main__':
@@ -616,10 +597,6 @@ if __name__ == '__main__':
     wanted = [a for a in sys.argv[1:] if a != '--check'] or list(SCENES)
     assert MOTION.keys() == SCENES.keys()
     for name in wanted:
-        if name.startswith('icon-'):
-            # Square and full-bleed, the stores round the corners.
-            export(name, 1024, 1024, (OUT / f'{name}.svg').read_text())
-            continue
         w, h, title, body = SCENES[name]
         svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="{title}">{body}</svg>\n'
         longest = max(len(d) for d in re.findall(r' d="([^"]*)"', svg))

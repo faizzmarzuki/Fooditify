@@ -12,7 +12,7 @@ The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTO
 | iOS | `ios/Customer` | `ios/Shop` | `ios/Rider` | `ios/Core` |
 | App ID | `my.foodify.app` | `my.foodify.shop` | `my.foodify.rider` | |
 
-The shared folders hold models, networking, colors, type, motion, controls, the map and artwork. iOS also bundles the menu, photos and map style from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`, and their movement from `motion.py` beside it. Edit those and rerun `build.py`, not the exported files. Both apps play the same motion files, from `android/core/src/main/assets/art/`.
+The shared folders hold models, networking, colors, type, motion, controls, the map and artwork. iOS also bundles the menu, photos and map style from `android/core`. Colors follow the system light or dark setting. Artwork comes from `design/illustrations/build.py`, and their movement from `motion.py` beside it. Edit those and rerun `build.py`, not the exported files. Both apps play the same motion files, from `android/core/src/main/assets/art/`.
 
 ## Customer navigation and preview
 
@@ -20,7 +20,7 @@ The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside
 
 **Foodify-tour.html** beside this folder shows six SwiftUI renders from before the redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
-Both clients use the curved Foodify wordmark in the profile. It was redrawn from the original Foodie PNGs in `legacy/assets/Foodie-assets/`, using brown #523700 and cream #FFEFC7. The original typeface file was unavailable. Both apps share the transparent wordmarks in `android/core/src/main/res/drawable-nodpi/`.
+The logos and app icons come from three mascots, one per app, and the word Foodify in [Caprasimo](https://fonts.google.com/specimen/Caprasimo) (SIL Open Font License, kept in `design/brand/OFL.txt`). To change them, edit the files in `design/brand/` and run `python3 design/brand/build.py`, which needs macOS, fontTools and Pillow. The apps hold drawn letters, not the font.
 
 Navigation, tab bars, switches and dialogs are each platform's own, so iOS 26 and later show Liquid Glass there and Android uses Material 3 1.5.0. Everything else follows the tokens in [MILESTONE.md](MILESTONE.md#brand). Icons are SF Symbols on iOS and [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0) on Android.
 

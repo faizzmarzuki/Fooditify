@@ -65,7 +65,7 @@ class ShiftService:Service(){
         return b.build()
     }
     private fun note(channel:String,title:String,detail:String)=Notification.Builder(this,channel)
-        .setSmallIcon(R.drawable.ic_note).setColor(0xFFD7371B.toInt()).setContentTitle(title).setContentText(detail)
+        .setSmallIcon(R.drawable.ic_note).setColor(getColor(my.foodify.core.R.color.mango)).setContentTitle(title).setContentText(detail)
         .setContentIntent(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE))
     override fun onDestroy(){

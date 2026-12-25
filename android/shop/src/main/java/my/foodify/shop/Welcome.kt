@@ -29,7 +29,7 @@ import my.foodify.core.R
                 Quiet("Bring my shop to Foodify",Modifier.fillMaxWidth()){ open("apply") }
                 Plain("Help",Modifier.fillMaxWidth()){ open("help") }
             }){
-                Wordmark(Modifier.size(120.dp,46.dp))
+                Wordmark(36.dp)
                 if(m.replaced) Panel {
                     Mark("This device was signed out",false,style=Type.strong)
                     Text("Foodify gave your shop a new key, so the old one stopped working. New orders can’t ring here until you sign in with the new key.")

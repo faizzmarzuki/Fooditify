@@ -1,7 +1,7 @@
 <resources>
     <color name="mango">#FFB81C</color>
-    <color name="cocoa">#523700</color>
-    <color name="sambal">#D7371B</color>
+    <color name="onmango">#1A1917</color>
+    <color name="logo">#1A1917</color>
     <style name="Theme.Foodify" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
     </style>
