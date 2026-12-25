@@ -28,8 +28,10 @@ class Store(app:Application):AndroidViewModel(app) {
     private val prefs=app.getSharedPreferences("foodify",0)
     var local by mutableStateOf(prefs.getString("local",null)?.let { json.decodeFromString<Local>(it) } ?: Local())
         private set
-    var shops by mutableStateOf(json.decodeFromString<List<Shop>>(prefs.getString("menu",null)
+    private var menu by mutableStateOf(json.decodeFromString<List<Shop>>(prefs.getString("menu",null)
         ?: app.assets.open("menu.json").bufferedReader().use { it.readText() }))
+    /** With each fee worked out for the customer's door, once they have set it. */
+    val shops by derivedStateOf { home?.let { door-> menu.map { it.to(door) } }?:menu }
     var page by mutableIntStateOf(0)
     var selected by mutableStateOf<String?>(null)
     /** The order open on the tracking screen. */
@@ -53,7 +55,7 @@ class Store(app:Application):AndroidViewModel(app) {
     var choosing by mutableStateOf<Choosing?>(null)
     val count get()=bag.qty.values.sum()
     val subtotal get()=lines.sumOf { it.unit*it.n }
-    val fee get()=if(bag.pickup) 0 else shop?.fee?:0
+    val fee get()=shop?.takeIf { !bag.pickup && !it.tooFar }?.fee?:0
     val discount get()=if(bag.promo=="FEAST5" && subtotal>=2500) 500 else 0
     val total get()=subtotal+fee-discount
     /** The customer's door. A new address needs a new look at the pin. */
@@ -112,11 +114,11 @@ class Store(app:Application):AndroidViewModel(app) {
     suspend fun refresh(known:String=""){
         val start=++revision
         try {
-            val menu=api.request<List<Shop>>("menu")
+            val fresh=api.request<List<Shop>>("menu")
             if(start!=revision) return
-            shops=menu
+            menu=fresh
             prune()
-            prefs.edit().putString("menu",json.encodeToString(menu)).apply()
+            prefs.edit().putString("menu",json.encodeToString(fresh)).apply()
             offline=false
             val reply=api.send("orders",seen=known)
             val orders=json.decodeFromString<List<Order>>(reply.text)

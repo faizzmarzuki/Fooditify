@@ -105,7 +105,7 @@ class MainActivity:ComponentActivity(){
         }
         // The fee is on every card, so it is never a surprise at checkout.
         Text(s.away?.let { AnnotatedString(it) }?: buildAnnotatedString {
-            withStyle(SpanStyle(if(s.fee==0) palette.good else palette.ink,fontWeight=FontWeight.SemiBold)){ append(delivery(s.fee)) }
+            withStyle(SpanStyle(fontWeight=FontWeight.SemiBold)){ append(s.delivery) }
             append("  ·  ${s.wait}")
         })
         Text(s.category+"  ·  "+s.area,color=palette.muted)
@@ -115,7 +115,11 @@ class MainActivity:ComponentActivity(){
 @Composable private fun Badge(icon:Int,text:String){
     Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically){ Glyph(icon,palette.good,18.dp);Text(text,color=palette.good,style=Type.label) }
 }
-private fun delivery(fee:Int)=if(fee==0) "Free delivery" else rm(fee)+" delivery"
+private val Shop.delivery get()=when {
+    km==null -> "Delivery from "+rm(fee)
+    tooFar -> "Too far to deliver"
+    else -> rm(fee)+" delivery"
+}
 private val Shop.wait get()="$mins–${mins+10} min"
 @Composable private fun Veg()=Badge(R.drawable.ic_leaf,"Vegetarian")
 /** A dish on the menu, or one line of the bag. */
@@ -223,7 +227,7 @@ private val Shop.wait get()="$mins–${mins+10} min"
         Photo(s.art,Modifier.fillMaxWidth().height(120.dp).clip(Round))
         Text(s.name,Modifier.padding(top=8.dp),style=Type.strong,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(o.summary,style=Type.small,color=palette.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
-        Text(s.wait+"  ·  "+delivery(s.fee),style=Type.small)
+        Text(s.delivery+"  ·  "+s.wait,style=Type.small,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
 /** A category, shown by one of its dishes. */
@@ -316,7 +320,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
             }
             Column {
                 Text(s.name,style=Type.head)
-                s.away?.let { Mark(it,false) }?:Text(if(m.bag.pickup) "Collect at "+s.area else "Arrives in about "+s.wait,color=palette.muted)
+                (s.away?:if(s.tooFar && !m.bag.pickup) "Too far to deliver to this address" else null)?.let { Mark(it,false) }?:Text(if(m.bag.pickup) "Collect at "+s.area else "Arrives in about "+s.wait,color=palette.muted)
             }
             Column {
                 m.lines.forEachIndexed { n,l-> if(n>0) HorizontalDivider(); DishRow(m,s,l.dish,l) }
@@ -328,7 +332,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
             Entry("Promo code (FEAST5)",m.bag.promo){m.bag=m.bag.copy(promo=it.uppercase())}
             if(m.bag.promo!="" && m.discount==0) Mark("Use FEAST5 with RM 25 or more, or clear the code.",false)
             HorizontalDivider()
-            Cost("Food",m.subtotal);Cost("Delivery",m.fee)
+            Cost("Food",m.subtotal);if(!m.bag.pickup && !s.tooFar) Cost("Delivery, "+(s.km?.let { "$it km" }?:"first ${s.rate.free} km"),m.fee)
             if(m.discount>0) Cost("Savings",-m.discount)
             Cost("Cash at handoff",m.total,true)
         } else if(m.page==2){ // Not while this page fades out after ordering.
@@ -362,7 +366,6 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
     val selected=m.shops.find { it.id==m.selected }
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("All") }
-    var free by rememberSaveable { mutableStateOf(false) }
     var halal by rememberSaveable { mutableStateOf(false) }
     var veg by rememberSaveable { mutableStateOf(false) }
     var fast by rememberSaveable { mutableStateOf(false) }
@@ -404,13 +407,13 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                     Box(Modifier.defaultMinSize(28.dp,28.dp).background(OnMango,CircleShape),Alignment.Center){ Rolling("${m.count}",style=Type.label.copy(Mango)) }
                     Column(Modifier.weight(1f).padding(horizontal=12.dp)){
                         Text("View bag")
-                        if(!m.bag.pickup) Text(if(m.fee==0) "Free delivery" else "Includes "+delivery(m.fee),style=Type.small)
+                        if(!m.bag.pickup) m.shop?.let { Text(if(it.km==null || it.tooFar) it.delivery else "Includes "+it.delivery,style=Type.small) }
                     }
                     Rolling(rm(m.total))
                 }
             }
             // The total and the button stay in sight for the whole page.
-            if(place!=null) Dock(true){ Big("Place order",place.away==null && m.lines.none { it.dish.sold },m.busy,rm(m.total)){m.send()} }
+            if(place!=null) Dock(true){ Big("Place order",place.away==null && (m.bag.pickup || !place.tooFar) && m.lines.none { it.dish.sold },m.busy,rm(m.total)){m.send()} }
             AnimatedVisibility(top0,enter=expandVertically(Motion.move()),exit=shrinkVertically(Motion.move())){ Column {
                 HorizontalDivider()
                 ShortNavigationBar(containerColor=palette.surface){
@@ -422,7 +425,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
             } }
         }
     }) { insets->
-        Column(Modifier.fillMaxSize().padding(insets),horizontalAlignment=Alignment.CenterHorizontally){
+        Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally){
             if(m.offline) Box(Modifier.background(palette.surface).statusBarsPadding()){ Offline("Offline. Showing saved data. Tap to retry."){scope.launch { m.refresh() }} }
             val here=Place(m.page,selected?.id,order?.id,m.placing)
             // Below the offline line there is no status bar left to avoid.
@@ -437,7 +440,8 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                     boundsTransform={_,_->Motion.move()},clipInOverlayDuringTransition=OverlayClip(Round))
                 val shop=m.shops.find { it.id==place.shop }
                 val shown=m.local.orders.find { it.id==place.order }
-                Box(Modifier.fillMaxSize().background(palette.surface),contentAlignment=Alignment.TopCenter){
+                // The door's map has no bar below it, and must not jump when the bag's bar returns.
+                Box(Modifier.fillMaxSize().background(palette.surface).then(if(place.door) Modifier else Modifier.padding(insets)),contentAlignment=Alignment.TopCenter){
                 if(place.door) Door(m)
                 else if(shop!=null) ShopPage(m,shop,veg,{veg=it},flying(shop.id),
                     // Keeps the name and buttons over the flying photo, which is drawn above the page.
@@ -498,7 +502,6 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                                         items(m.shops){ k-> Kind(k.category,k.id,category==k.category){category=k.category} }
                                     }
                                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        Chip("Free delivery",free){free=!free}
                                         Chip("Halal certified",halal){halal=!halal}
                                         Chip("Vegetarian",veg){veg=!veg}
                                         Chip("Fastest",fast){fast=!fast;top=false}
@@ -506,7 +509,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                                     }
                                 }
                                 // Browsing only: a search or filter goes straight to its results.
-                                if(query.isEmpty() && category=="All" && !free && !halal && !veg && !fast && !top){
+                                if(query.isEmpty() && category=="All" && !halal && !veg && !fast && !top){
                                     val finished=m.local.orders.filter { it.status=="Completed" }.distinctBy { it.shop }
                                         .mapNotNull { o-> m.shops.find { it.id==o.shop && it.away==null }?.let { it to o } }
                                     if(finished.isNotEmpty()) item {
@@ -530,7 +533,7 @@ private data class Place(val page:Int,val shop:String?,val order:String?,val doo
                             } else item { Tool(R.drawable.ic_back,"Explore"){m.go(0)};Heading("Saved places",Modifier.padding(top=16.dp)) }
                             val results=m.shops.filter { s->
                                 if(place.page==1) s.id in m.local.saved else
-                                    (!free || s.fee==0) && (!halal || s.halal!=null) && (!veg || s.items.any { it.veg && !it.sold }) && (category=="All" || category==s.category) &&
+                                    (!halal || s.halal!=null) && (!veg || s.items.any { it.veg && !it.sold }) && (category=="All" || category==s.category) &&
                                     (listOf(s.name,s.area,s.category)+s.items.map { it.name }).any { it.contains(query,true) }
                             }.sortedBy { if(place.page!=0) 0.0 else if(fast) it.mins.toDouble() else if(top) -it.rating.toDouble() else 0.0 }
                                 .sortedBy { place.page==0 && it.away!=null } // Closed ones last.

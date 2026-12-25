@@ -32,10 +32,10 @@ class HTTP(unittest.TestCase):
                     with self.assertRaises(HTTPError):
                         send('staff')
                     data = dict(id=str(uuid.uuid4()), shop='pizza', qty={'pizza':1}, picks={'pizza': dict(dish='pizza', size='10-inch')},
-                                pickup=False, to=[3.158, 101.712], total=2400, note='', promo='', phone='0123456789',
+                                pickup=False, to=[3.158, 101.712], total=2700, note='', promo='', phone='0123456789',
                                 name='Test', address='Unit 77, KL')
                     order = send('orders', data)
-                    self.assertEqual(send('orders', token=api.ADMIN), [order])
+                    self.assertEqual(send('orders', token=api.ADMIN), [dict(order, commission=360)])
                     send('update', dict(id=data['id'], status='Preparing'), api.ADMIN)
                     self.assertEqual(send('orders')[0]['status'], 'Preparing')
 
@@ -65,7 +65,7 @@ class HTTP(unittest.TestCase):
                         return json.load(response), response.headers['ETag'], time.monotonic()
                 try:
                     oid = str(uuid.uuid4())
-                    send('orders', buyer, dict(id=oid, shop='pizza', qty={'pizza': 1}, picks={'pizza': dict(dish='pizza', size='10-inch')}, pickup=False, to=[3.158, 101.712], total=2400,
+                    send('orders', buyer, dict(id=oid, shop='pizza', qty={'pizza': 1}, picks={'pizza': dict(dish='pizza', size='10-inch')}, pickup=False, to=[3.158, 101.712], total=2700,
                                                note='', promo='', phone='0123456789', name='Test', address='Unit 77, KL'))
                     made = send('rider', api.ADMIN, dict(name='Aina'))[0]
                     send('papers', made['token'], dict(phone='0112223333'))

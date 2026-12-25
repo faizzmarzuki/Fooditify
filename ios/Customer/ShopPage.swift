@@ -73,8 +73,12 @@ struct Heart: View {
         }.sensoryFeedback(.selection,trigger:saved)
     }
 }
-func delivery(_ fee: Int) -> String { fee == 0 ? "Free delivery" : rm(fee)+" delivery" }
-extension Shop { var wait: String { "\(mins)–\(mins+10) min" } }
+extension Shop {
+    var wait: String { "\(mins)–\(mins+10) min" }
+    var delivery: String {
+        km == nil ? "Delivery from "+rm(fee) : tooFar ? "Too far to deliver" : rm(fee)+" delivery"
+    }
+}
 struct Details: View {
     let s: Shop
     var large = false
@@ -88,7 +92,7 @@ struct Details: View {
             }
             // The fee is on every card, so it is never a surprise at checkout.
             if let away = s.away { Text(away) } else {
-                let fee = Text(delivery(s.fee)).fontWeight(.semibold).foregroundStyle(s.fee == 0 ? Color.good : .ink)
+                let fee = Text(s.delivery).fontWeight(.semibold)
                 Text("\(fee)  ·  \(s.wait)")
             }
             Text(s.category+"  ·  "+s.area).foregroundStyle(Color.muted)

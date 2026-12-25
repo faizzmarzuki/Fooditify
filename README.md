@@ -40,7 +40,7 @@ The app must stay open: it can't ring when closed or when the phone is locked. I
 
 The shop app has three tabs: Orders, Menu and Shop. **Menu** adds a dish with a photo, removes one, changes its name, description or photo, changes its price (up to RM 1,000) or marks it sold out. Orders already placed keep their old price. `POST /menu` takes `price` in sen, `sold`, or both, and changes only what you send. It also takes `add` (`id`, `name`, `detail`, `price` and a base64 JPEG `photo` of up to 500 KB) or `remove` (a dish id). To edit a dish, send `item` with `name` and `detail`, and `photo` only for a new picture. **Vegetarian** on each dish is the shop's own word (`veg` in `POST /menu`).
 
-**Sales** in the Shop tab shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. `GET /sales` returns `orders` and `total` in sen for each day from Monday to today, only to that shop's own key.
+**Sales** in the Shop tab shows today's and this week's completed orders and what customers paid, after discounts and including delivery fees. Weeks start on Monday, and an order counts on the Malaysian day it was placed. Below that it shows this week's food at menu prices, Foodify's commission and what the shop keeps. `GET /sales` returns `orders`, `total`, `food` and `commission` in sen for each day from Monday to today, only to that shop's own key.
 
 **Past orders** in the Shop tab lists finished, declined and cancelled orders by day, with the dishes, amount, decline reason, rider and stars. It leaves out the customer's phone number and address.
 
@@ -70,6 +70,32 @@ Riders and walkers earn a fixed amount for the first stretch, then more for each
 | Walker | RM 4.00 up to 0.5 km | RM 1.50 | 1.5 km |
 
 Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The customer's position is the pin they put on their door. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
+
+#### Delivery fee
+
+Customers pay the shop's own fee, or RM 3.00 if that is more, for the first 2 km. Each further km started adds RM 0.80. That is the rider's rate, so changing `RATES` changes both. `FEE` in `server/api.py` sets the RM 3.00. Customers see the exact fee on every restaurant once their door is set. Until then it says "from". Beyond 12 km only pickup is possible.
+
+| Same distance for both | Up to 2 km | 6 km | 12 km |
+|---|---|---|---|
+| Rider earns | RM 5.00 | RM 8.20 | RM 13.00 |
+| Customer pays, shop with a fee up to RM 3.00 | RM 3.00 | RM 6.20 | RM 11.00 |
+| Customer pays, shop with a RM 4.50 fee | RM 4.50 | RM 7.70 | RM 12.50 |
+
+At equal distances that leaves up to RM 2.00 of the rider's pay, which commission covers.
+
+No shop delivers free, so the apps have no free delivery label or filter.
+
+The fee uses the straight line plus 30%, because the phone can't know the road before the order. Pay uses the real road when there is a routing server, so a roundabout road can cost more than the fee brings in: one test trip was 6.2 km by the estimate and 8.0 km by road, RM 0.80 short. Compare the two on real trips before changing the 30%.
+
+`GET /menu` sends each shop's position and `rate`, and the phone works out the fee, so a customer's home is not sent until they order. The service checks the total and refuses a wrong one. `delivery` in `server/api.py` and `Shop.to` in both apps must stay the same.
+
+#### Commission
+
+Foodify takes 15% of the food on every order, delivery and pickup (`COMMISSION` in `server/api.py`). It is worked out on the shop's menu prices, before any FEAST5 discount and without the delivery fee, and part of a sen goes to the shop. Each order keeps its own `food` and `commission` in sen from the moment it is placed, so a new percent never changes an old order. Orders placed before commission existed have none.
+
+With a RM 3.00 fee, 15% covers the rest of a RM 5.00 trip from RM 13.33 of food. Smaller orders lose up to about RM 1, and FEAST5 costs Foodify RM 5.00 each time, so a RM 25.00 order that uses it loses RM 3.25. These figures leave out tax, hosting, support and refunds.
+
+Only the shop and an admin see commission, on the staff desk and in the shop app's **Sales**. It counts once the order is completed. Nothing bills it yet, and shops must agree to it before real orders.
 
 #### Documents
 
@@ -128,7 +154,7 @@ All six apps draw the same map with [MapLibre](https://maplibre.org/) (BSD licen
 
 ## Design and boundaries
 
-Search by dish, cuisine, restaurant or neighborhood. Filter by free delivery, halal certified or vegetarian, or sort by time or rating. Hearts, profile, bag, order history and a guest identifier persist locally. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 25. Each dish can carry a note of up to 140 letters, which the shop sees and the rider doesn't. In `POST /orders`, `qty` counts each line. A line is a dish id, or any key described in `picks` by `dish`, `size`, `extras` and `note`. The sample sizes, extras and vegetarian labels appear only on a fresh database. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
+Search by dish, cuisine, restaurant or neighborhood. Filter by halal certified or vegetarian, or sort by time or rating. Hearts, profile, bag, order history and a guest identifier persist locally. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 25. Each dish can carry a note of up to 140 letters, which the shop sees and the rider doesn't. In `POST /orders`, `qty` counts each line. A line is a dish id, or any key described in `picks` by `dish`, `size`, `extras` and `note`. The sample sizes, extras and vegetarian labels appear only on a fresh database. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
 
 The local staff desk supports price and stock changes, open or pause, issuing shop keys and managing orders. Restaurants and their first dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
 

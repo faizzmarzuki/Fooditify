@@ -2,16 +2,16 @@
 {"id":"burger","name":"Stack & Co.","category":"Burgers","rating":"4.9","mins":20,"fee":300,"area":"Bukit Bintang","lat":3.1466,"lng":101.7113,"items":[
 {"id":"burger","name":"Double cheddar stack","detail":"Seared beef, melted cheddar, house pickles and pepper mayo on brioche.","price":1890,"extras":[{"name":"Extra beef patty","price":600},{"name":"Cheddar slice","price":200},{"name":"Fried egg","price":180}]},
 {"id":"fries","name":"Sea salt fries","detail":"Crisp shoestring potatoes with roasted garlic dip.","price":650,"veg":true}]},
-{"id":"pizza","name":"Forno 28","category":"Italian","rating":"4.8","mins":30,"fee":0,"area":"Changkat","lat":3.1478,"lng":101.7085,"items":[
+{"id":"pizza","name":"Forno 28","category":"Italian","rating":"4.8","mins":30,"fee":300,"area":"Changkat","lat":3.1478,"lng":101.7085,"items":[
 {"id":"pizza","name":"Margherita","detail":"Wood-fired pizza with tomato, mozzarella and fresh basil.","price":2400,"veg":true,"sizes":[{"name":"10-inch","price":0},{"name":"14-inch","price":1200}],"extras":[{"name":"Extra mozzarella","price":400},{"name":"Mushrooms","price":300}]},
 {"id":"pasta","name":"Basil pesto pasta","detail":"Basil, pine nuts, olive oil and parmesan.","price":1990}]},
 {"id":"sushi","name":"Nori House","category":"Japanese","rating":"4.9","mins":25,"fee":450,"area":"KLCC","lat":3.1579,"lng":101.7123,"items":[
 {"id":"sushi","name":"Sushi selection","detail":"Eight pieces with soy sauce, pickled ginger and wasabi.","price":2990},
 {"id":"ramen","name":"Shoyu ramen","detail":"Springy noodles in soy broth with egg and greens.","price":1890}]},
-{"id":"curry","name":"Spice Lane","category":"Indian","rating":"4.7","mins":15,"fee":0,"area":"Brickfields","lat":3.129,"lng":101.6846,"items":[
+{"id":"curry","name":"Spice Lane","category":"Indian","rating":"4.7","mins":15,"fee":300,"area":"Brickfields","lat":3.129,"lng":101.6846,"items":[
 {"id":"curry","name":"Butter chicken","detail":"Tandoori chicken in a silky spiced tomato gravy.","price":1750},
 {"id":"rice","name":"Chilli prawn noodles","detail":"Garlic noodles tossed with prawns, chilli and herbs.","price":1690}]},
-{"id":"bowl","name":"Garden Club","category":"Healthy","rating":"4.8","mins":20,"fee":250,"area":"Bangsar","lat":3.1306,"lng":101.671,"items":[
+{"id":"bowl","name":"Garden Club","category":"Healthy","rating":"4.8","mins":20,"fee":300,"area":"Bangsar","lat":3.1306,"lng":101.671,"items":[
 {"id":"bowl","name":"Rainbow power bowl","detail":"Seasonal vegetables, grains and a lemon tahini dressing.","price":1690,"veg":true},
 {"id":"salad","name":"Market salad","detail":"Mixed leaves, tomatoes and house vinaigrette.","price":1290,"veg":true}]},
 {"id":"cake","name":"Sunday Bakehouse","category":"Dessert","rating":"4.6","mins":25,"fee":350,"area":"Pudu","lat":3.1342,"lng":101.713,"items":[

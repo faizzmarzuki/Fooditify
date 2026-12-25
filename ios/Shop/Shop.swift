@@ -596,6 +596,16 @@ private struct Sales: View {
         Page {
             Text("What customers paid for completed orders, including delivery.").foregroundStyle(Color.muted)
             Takings(week:m.sales,offline:m.offline,unit:"order",art:"sales-empty",hint:"An order counts once it’s handed over.")
+            if let week = m.sales, week.contains(where:{ $0.food ?? 0 > 0 }) {
+                let food = week.compactMap(\.food).reduce(0,+), cut = week.compactMap(\.commission).reduce(0,+)
+                VStack(alignment:.leading,spacing:12) {
+                    Text("What you keep this week").font(.strong)
+                    Ends("Food sold",rm(food))
+                    Ends("Foodify commission, \(m.shop?.commission ?? 0)%","−"+rm(cut))
+                    Ends("You keep",rm(food-cut)).font(.strong)
+                    Text("Worked out on your menu prices, before discounts. Nothing is charged yet.").font(.small).foregroundStyle(Color.muted)
+                }.panel()
+            }
         }
         .navigationTitle("Sales")
         // A finished order leaves the board, so count again then, and each minute so the day can change.

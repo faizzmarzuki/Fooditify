@@ -1,6 +1,7 @@
 package my.foodify.core
 
 import kotlinx.serialization.Serializable
+import kotlin.math.*
 
 @Serializable data class Dish(val id:String,val name:String,val detail:String,val price:Int,val sold:Boolean=false,val veg:Boolean=false,
     val sizes:List<Choice> = emptyList(),val extras:List<Choice> = emptyList(),val photo:String?=null){
@@ -25,6 +26,8 @@ import kotlinx.serialization.Serializable
         else listOf(dish,size,extras.sorted().joinToString("\u001f"),note).joinToString("\u001e")
     val chosen get()=listOf(size).filter { it!="" }+extras
 }
+/** What distance adds to a delivery: nothing for the [free] first km, then [km] sen for each further km started, up to [far] km. */
+@Serializable data class Rate(val free:Int=2,val km:Int=80,val far:Int=12)
 @Serializable data class Shop(val id:String,val name:String,val category:String,val area:String,val rating:String,
     val mins:Int,val fee:Int,val items:List<Dish>,val closed:Boolean=false,
     /** Checked by an admin. Customers only get it while it is valid. */
@@ -36,15 +39,31 @@ import kotlinx.serialization.Serializable
     /** When it next opens. Only sent while its hours say it is closed. */
     val shut:String?=null,
     /** The shop's own photo. Without one it uses the photo that ships with the app. */
-    val photo:String?=null,val phone:String=""){
+    val photo:String?=null,val phone:String="",
+    /** The percent of the food Foodify takes. Only the shop gets it. */
+    val commission:Int=0,
+    val lat:Double?=null,val lng:Double?=null,val rate:Rate=Rate(),
+    /** Road km to the customer's door, once [to] knows it. Then the fee is what they pay. */
+    val km:Double?=null){
     val art get()=photo?:id
+    val tooFar get()=km!=null && km>rate.far
+    /** This shop for a customer at that door. The server works out the same fee, so change them together. */
+    fun to(door:List<Double>):Shop{
+        if(lat==null || lng==null) return this
+        val (y1,x1,y2,x2)=(listOf(lat,lng)+door).map(Math::toRadians)
+        val h=sin((y2-y1)/2).pow(2)+cos(y1)*cos(y2)*sin((x2-x1)/2).pow(2)
+        val km=round(6371*2*asin(sqrt(h))*1.3*10)/10
+        return copy(km=km,fee=fee+rate.km*ceil(max(0.0,km-rate.free)).toInt())
+    }
     /** Why nobody can order now. */
     val away get()=if(closed) "Paused" else shut?.let { "Closed  ·  $it" }
 }
 /** One day's completed orders, and what customers paid for them. */
 @Serializable data class DayTotal(val orders:Int,val total:Int,
     /** What a rider earned. */
-    val pay:Int=0)
+    val pay:Int=0,
+    /** What the shop sold at menu prices, and Foodify's part of it. */
+    val food:Int=0,val commission:Int=0)
 val days=listOf("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")
 fun clock(t:String)=java.time.LocalTime.parse(t).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a",java.util.Locale.ENGLISH))!!
 fun span(day:List<String>?)=if(day==null) "Closed" else if(day[0]==day[1]) "Open 24 hours" else clock(day[0])+" – "+clock(day[1])

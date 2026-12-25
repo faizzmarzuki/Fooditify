@@ -94,6 +94,7 @@ async function orders(seen){
  for(const o of rows){
  const card=el(box,'article')
  el(card,'b',o.status+' · RM '+(o.total/100).toFixed(2))
+ if(o.commission&&o.status!=='Cancelled')el(card,'div','Commission RM '+(o.commission/100).toFixed(2))
  el(card,'small','#'+o.id.slice(0,8)+' · '+new Date(o.created).toLocaleString())
  for(const l of o.lines||[{qty:'',name:o.summary,chosen:[]}])el(card,'p',(l.qty&&l.qty+' × ')+l.name+l.chosen.map(c=>' + '+c).join('')+(l.note?' — “'+l.note+'”':''));el(card,'div',o.name+(o.phone?' · '+o.phone:''))
  el(card,'div',o.pickup?'Pickup':o.address?'Deliver to '+o.address:'Delivery')

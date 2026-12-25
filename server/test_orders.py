@@ -45,7 +45,7 @@ class Orders(unittest.TestCase):
         order = self.call('orders', self.order)
         self.assertEqual(order['total'], 2340)
         self.assertEqual(self.call('orders', user=self.other), [])
-        self.assertEqual(self.call('orders', user=self.seller), [order])
+        self.assertEqual(self.call('orders', user=self.seller), [dict(order, commission=381)])
         change = dict(id=order['id'], status='Preparing')
         with self.assertRaises(ValueError):
             self.call('update', change)
@@ -228,13 +228,51 @@ class Orders(unittest.TestCase):
         # One hundredth of a degree north is 1.11 km, or 1.4 km by road.
         self.assertEqual(api.distance([3.14, 101.7], [3.15, 101.7]), 1.4)
 
+    def test_fee(self):
+        shop = next(s for s in self.call('menu') if s['id'] == 'burger')
+        self.assertEqual((shop['fee'], shop['rate']), (300, dict(free=2, km=80, far=12)))
+        for km, sen in ((0, 300), (2, 300), (2.1, 380), (3, 380), (3.1, 460), (12, 1100)):
+            self.assertEqual(api.delivery(shop, km), sen, km)
+        # However far it is, the extra covers what the rider earns for the extra distance.
+        for tenths in range(121):
+            km = tenths / 10
+            self.assertGreaterEqual(api.delivery(shop, km) - shop['fee'], api.pay('rider', km) - api.pay('rider', 0))
+        # A shop that charges less, or nothing, still costs RM 3.
+        self.assertEqual([api.delivery(dict(shop, fee=fee), km) for fee in (0, 250, 450) for km in (0, 6)], [300, 620, 300, 620, 450, 770])
+        self.assertEqual(api.shown(dict(shop, fee=0))['fee'], 300)
+        far = dict(self.order, to=[shop['lat'] + .03, shop['lng']])  # 4.3 km, so three further km.
+        with self.assertRaisesRegex(ValueError, 'Price changed'):
+            self.call('orders', far)
+        self.assertEqual(self.call('orders', dict(far, total=2580))['total'], 2580)
+        self.call('orders', dict(far, id=str(uuid.uuid4()), pickup=True, total=2040))
+
+    def test_commission(self):
+        # RM 18.90 and RM 6.50 of food. The discount and the delivery fee don't change the commission, and part of a sen goes to the shop.
+        mine = self.call('orders', self.order)
+        self.assertNotIn('commission', mine)
+        ticket = next(o for o in self.call('orders', user=self.seller) if o['id'] == mine['id'])
+        self.assertEqual((ticket['food'], ticket['commission']), (2540, 381))
+        self.assertEqual([next(s for s in self.call('menu', user=u) if s['id'] == 'burger').get('commission') for u in (self.user, self.seller)], [None, 15])
+        rider, before = self.rider(), self.call('sales', user=self.seller)[-1]
+        self.assertEqual((before['food'], before['commission']), (0, 0))
+        self.call('update', dict(id=mine['id'], status='Cancelled'), self.seller)
+        with patch.object(api, 'COMMISSION', 20):
+            oid = self.cooking(pickup=True, total=2040)
+        self.call('update', dict(id=oid, status='Ready'), self.seller)
+        self.call('update', dict(id=oid, status='Completed'), self.seller)
+        # Only what was handed over counts, at the percent it was ordered at.
+        self.assertEqual(self.call('sales', user=self.seller)[-1], dict(orders=1, total=2040, food=2540, commission=508))
+        oid = self.cooking()
+        self.call('accept', dict(id=oid), rider)
+        self.assertNotIn('commission', next(o for o in self.call('orders', user=rider) if o['id'] == oid))
+
     def test_route(self):
         home = api.SHOPS['burger']
         a, b = [home['lat'], home['lng']], [home['lat'] + .02, home['lng'] + .01]
         rider, line = self.rider(), [a, [a[0] + .02, a[1]], b]
 
         def carried():
-            oid = self.cooking(to=b)
+            oid = self.cooking(to=b, total=2500)
             self.call('accept', dict(id=oid), rider)
             self.call('update', dict(id=oid, status='Ready'), self.seller)
             code = next(o['code'] for o in self.call('orders', user=self.seller) if o['id'] == oid)
@@ -255,23 +293,23 @@ class Orders(unittest.TestCase):
         for user in (rider, self.seller):  # The line ends at the customer's door.
             self.assertFalse({'to', 'path'} & set(seen(user)))
 
-        reply = json.dumps(dict(routes=[dict(distance=3310, geometry=dict(coordinates=[[x, y] for y, x in line]))])).encode()
+        reply = json.dumps(dict(routes=[dict(distance=4310, geometry=dict(coordinates=[[x, y] for y, x in line]))])).encode()
         with patch.object(api, 'ROUTES', 'http://roads'), patch('urllib.request.urlopen', return_value=io.BytesIO(reply)):
             oid = carried()
-        self.assertEqual((seen(self.user)['km'], seen(self.user)['road']), (3.3, True))
+        self.assertEqual((seen(self.user)['km'], seen(self.user)['road']), (4.3, True))  # A longer road does not change the fee.
         for place, step in (([a[0] + .01, a[1] + .0002], .5), (b, 2), ([a[0] + .01, a[1] - .002], None)):
             self.call('shift', dict(lat=place[0], lng=place[1]), rider)
             self.assertEqual(seen(self.user)['step'], step)
         self.call('update', dict(id=oid, status='Completed'), rider)
         with patch.object(api, 'ROUTES', 'http://roads'), patch('urllib.request.urlopen', side_effect=OSError):
-            oid = self.cooking(to=b)
+            oid = self.cooking(to=b, total=2500)
         self.assertFalse(seen(self.user)['road'])
 
     def test_walker_and_rider(self):
         home = api.SHOPS['burger']
         near, far = [home['lat'] + .005, home['lng']], [home['lat'] + .03, home['lng']]
         walker, rider = self.rider(kind='walker'), self.rider()
-        close, away = self.cooking(to=near), self.cooking(to=far)
+        close, away = self.cooking(to=near), self.cooking(to=far, total=2580)
         self.assertEqual([(o['id'], o['km'], o['pay']) for o in self.call('offers', user=walker)], [(close, .7, 430)])
         self.assertEqual([o['pay'] for o in self.call('offers', user=rider)], [500, 684])
         with self.assertRaisesRegex(ValueError, 'no longer available'):

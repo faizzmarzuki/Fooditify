@@ -8,7 +8,6 @@ struct Content: View {
     @StateObject private var m = Store()
     @State private var query = ""
     @State private var category = "All"
-    @State private var free = false
     @State private var halal = false
     @State private var veg = false
     @State private var fast = false
@@ -76,7 +75,7 @@ struct Content: View {
                         Text("\(count)").font(.label).monospacedDigit().foregroundStyle(Color.mango).padding(4).frame(minWidth:28,minHeight:28).background(Color.onMango,in:Capsule())
                         VStack(alignment:.leading,spacing:0) {
                             Text("View bag")
-                            if !m.bag.pickup { Text(m.fee == 0 ? "Free delivery" : "Includes "+delivery(m.fee)).font(.small) }
+                            if !m.bag.pickup, let s = m.shop { Text(s.km == nil || s.tooFar ? s.delivery : "Includes "+s.delivery).font(.small) }
                         }
                         Spacer()
                         Text(rm(m.total)).monospacedDigit()
@@ -105,7 +104,7 @@ struct Content: View {
                 Picker("Method",selection:$m.local.bag.pickup) { Text("Delivery").tag(false); Text("Pickup").tag(true) }.pickerStyle(.segmented)
                 VStack(alignment:.leading,spacing:2) {
                     Subhead(s.name)
-                    if let away = s.away { Mark(text:away,good:false) }
+                    if let away = s.away ?? (s.tooFar && !m.bag.pickup ? "Too far to deliver to this address" : nil) { Mark(text:away,good:false) }
                     else { Text(m.bag.pickup ? "Collect at "+s.area : "Arrives in about "+s.wait).foregroundStyle(Color.muted) }
                 }
                 VStack(spacing:0) {
@@ -122,7 +121,7 @@ struct Content: View {
                 if !m.bag.promo.isEmpty && m.discount == 0 { Mark(text:"Use FEAST5 with RM 25 or more, or clear the code.",good:false) }
                 Divider()
                 VStack(spacing:8) {
-                    cost("Food",m.subtotal); cost("Delivery",m.fee)
+                    cost("Food",m.subtotal); if !m.bag.pickup && !s.tooFar { cost("Delivery, "+(s.km.map { "\($0) km" } ?? "first \((s.rate ?? Rate()).free) km"),m.fee) }
                     if m.discount > 0 { cost("Savings",-m.discount) }
                     cost("Cash at handoff",m.total).font(.head)
                 }
@@ -133,7 +132,7 @@ struct Content: View {
         }
         // The total and the button stay in sight for the whole page.
         .safeAreaInset(edge:.bottom,spacing:0) {
-            if open { Dock { Big(label:"Place order",enabled:s?.away == nil && !m.lines.contains { $0.dish.sold == true },busy:m.busy,amount:rm(m.total)) { Task { await m.send() } } } }
+            if open { Dock { Big(label:"Place order",enabled:s?.away == nil && (m.bag.pickup || s?.tooFar != true) && !m.lines.contains { $0.dish.sold == true },busy:m.busy,amount:rm(m.total)) { Task { await m.send() } } } }
         }
         .navigationTitle("Your bag")
         .toolbar { if open { ToolbarItem(placement:.topBarTrailing) { Button("Clear") { reorder = nil; clear = true }.tint(Color.danger) } } }
@@ -182,11 +181,11 @@ struct Content: View {
     }
 
     // MARK: Explore
-    private var browsing: Bool { query.isEmpty && category == "All" && !free && !halal && !veg && !fast && !top }
+    private var browsing: Bool { query.isEmpty && category == "All" && !halal && !veg && !fast && !top }
     private var results: [Shop] {
         var a = m.shops.filter { s in
             let terms = [s.name,s.category,s.area] + s.items.map(\.name)
-            return (!free || s.fee == 0) && (!halal || s.halal != nil)
+            return (!halal || s.halal != nil)
                 && (!veg || s.items.contains { $0.veg == true && $0.sold != true }) && (category == "All" || category == s.category)
                 && (query.isEmpty || terms.joined(separator:" ").localizedCaseInsensitiveContains(query))
         }
@@ -250,7 +249,7 @@ struct Content: View {
                     }.padding(.horizontal,16).frame(minHeight:56).background(Color.fill,in:soft)
                     shelf(12) { kind("All","rice"); ForEach(m.shops) { kind($0.category,$0.id) } }
                     shelf(8) {
-                        filter("Free delivery",$free); filter("Halal certified",$halal); filter("Vegetarian",$veg)
+                        filter("Halal certified",$halal); filter("Vegetarian",$veg)
                         filter("Fastest",$fast) { top = false }; filter("Top rated",$top) { fast = false }
                     }
                 }
@@ -265,7 +264,7 @@ struct Content: View {
                                         Photo(id:s.art).frame(width:220,height:120).clipShape(round).padding(.bottom,6)
                                         Text(s.name).font(.strong)
                                         Text(o.summary).font(.small).foregroundStyle(Color.muted)
-                                        Text(s.wait+"  ·  "+delivery(s.fee)).font(.small)
+                                        Text(s.delivery+"  ·  "+s.wait).font(.small)
                                     }.lineLimit(1).frame(width:220,alignment:.leading)
                                 }.buttonStyle(Press())
                             } }

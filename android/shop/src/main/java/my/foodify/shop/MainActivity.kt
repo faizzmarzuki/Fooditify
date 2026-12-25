@@ -342,6 +342,14 @@ private val Dish.choices get()=listOf(sizes.size to "size",extras.size to "extra
     Page(back=back){
         Title("Sales","What customers paid for completed orders, including delivery.")
         Takings(m.sales,m.offline,"order",R.drawable.sales_empty,"An order counts once it’s handed over.")
+        m.sales?.takeIf { w-> w.any { it.food>0 } }?.let { w-> Panel {
+            val food=w.sumOf { it.food };val cut=w.sumOf { it.commission }
+            Text("What you keep this week",style=Type.strong)
+            Row { Text("Food sold",Modifier.weight(1f));Text(rm(food)) }
+            Row { Text("Foodify commission, ${m.shop?.commission}%",Modifier.weight(1f));Text("−"+rm(cut)) }
+            Row { Text("You keep",Modifier.weight(1f),style=Type.strong);Text(rm(food-cut),style=Type.strong) }
+            Text("Worked out on your menu prices, before discounts. Nothing is charged yet.",color=palette.muted,style=Type.small)
+        } }
     }
 }
 @Composable private fun picker(use:(android.net.Uri)->Unit):()->Unit {

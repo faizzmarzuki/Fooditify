@@ -40,7 +40,9 @@ enum Place: Hashable { case saved, bag, shop(String) }
             }
         }
     }
-    @Published var shops: [Shop]
+    @Published private var menu: [Shop]
+    /// With each fee worked out for the customer's door, once they have set it.
+    var shops: [Shop] { home.map { door in menu.map { $0.to(door) } } ?? menu }
     @Published var offline = false
     @Published var busy = false
     @Published var error: String?
@@ -58,7 +60,7 @@ enum Place: Hashable { case saved, bag, shop(String) }
         let defaults = UserDefaults.standard
         local = (try? JSONDecoder().decode(Local.self, from: defaults.data(forKey:"foodify.v1") ?? Data())) ?? Local()
         let seed = Bundle.main.url(forResource:"menu", withExtension:"json").flatMap { try? Data(contentsOf:$0) }
-        shops = (try? JSONDecoder().decode([Shop].self, from: defaults.data(forKey:"catalog") ?? seed ?? Data())) ?? []
+        menu = (try? JSONDecoder().decode([Shop].self, from: defaults.data(forKey:"catalog") ?? seed ?? Data())) ?? []
     }
     var bag: Bag { local.bag }
     var shop: Shop? { shops.first { $0.id == bag.shop } }
@@ -69,7 +71,7 @@ enum Place: Hashable { case saved, bag, shop(String) }
         }
     }
     var subtotal: Int { lines.reduce(0) { $0 + $1.unit * $1.n } }
-    var fee: Int { bag.pickup ? 0 : shop?.fee ?? 0 }
+    var fee: Int { bag.pickup || shop?.tooFar == true ? 0 : shop?.fee ?? 0 }
     var discount: Int { bag.promo == "FEAST5" && subtotal >= 2500 ? 500 : 0 }
     var total: Int { subtotal + fee - discount }
     private var address: String { bag.address.trimmingCharacters(in:.whitespaces) }
@@ -130,11 +132,11 @@ enum Place: Hashable { case saved, bag, shop(String) }
         revision += 1
         let start = revision
         do {
-            let menu: [Shop] = try await api.request("menu")
+            let fresh: [Shop] = try await api.request("menu")
             guard revision == start else { return }
-            shops = menu
+            menu = fresh
             prune()
-            UserDefaults.standard.set(try JSONEncoder().encode(menu), forKey:"catalog")
+            UserDefaults.standard.set(try JSONEncoder().encode(fresh), forKey:"catalog")
             offline = false
             let reply = try await api.send("orders", seen:known)
             let history = try JSONDecoder().decode([Order].self, from:reply.data)
@@ -164,6 +166,10 @@ enum Place: Hashable { case saved, bag, shop(String) }
     func locate() async -> [Double]? {
         let ask = MKLocalSearch.Request()
         ask.naturalLanguageQuery = address+", Malaysia"
+        // Without a place to start from, it can answer from the other side of the world.
+        if let near = shop ?? menu.first, let lat = near.lat, let lng = near.lng {
+            ask.region = .init(center:.init(latitude:lat,longitude:lng),latitudinalMeters:60000,longitudinalMeters:60000)
+        }
         guard let found = try? await MKLocalSearch(request:ask).start().mapItems.first else { return nil }
         // For an address it doesn't know, it offers another country, or the middle of a whole city.
         let p = found.placemark

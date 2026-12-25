@@ -28,6 +28,8 @@ changed = threading.Condition()
 changes = 0
 # Pay in sen: a base that covers the first metres, then so much for each further km. Nobody is offered more than `far` km.
 RATES = dict(rider=dict(base=500, free=2, km=80, far=12), walker=dict(base=400, free=.5, km=150, far=1.5))
+# Least a customer pays for delivery, in sen, and the percent of the food Foodify takes from the shop on every order.
+FEE, COMMISSION = 300, 15
 # km/h from door to door, with lights and parking.
 # shortcut: one guess for the whole city, use real trip times once there are some
 SPEED = dict(rider=22, walker=4.5)
@@ -133,6 +135,13 @@ def pay(kind, km):
     return rate['base'] + math.ceil(round(rate['km'] * max(0, km - rate['free']), 6))
 
 
+def delivery(shop, km):
+    """What the customer pays: the shop's own fee or ours, whichever is more, for the first km, then the rider's rate for each further km started.
+    The customer apps work out the same amount from GET /menu, so change them together."""
+    rate = RATES['rider']
+    return max(FEE, shop['fee']) + rate['km'] * math.ceil(max(0, km - rate['free']))
+
+
 def missing(me):
     """Documents that still stop someone from working."""
     papers = me.get('papers', {})
@@ -230,11 +239,12 @@ def front(db, sid):
 
 def shown(shop, staff=False):
     """A shop as customers or its staff see it. Customers only see a halal certificate that is checked and still valid."""
-    seen = dict(shop)
+    home, rate = SHOPS[shop['id']], RATES['rider']
+    seen = dict(shop, fee=delivery(shop, 0), lat=home['lat'], lng=home['lng'], rate={k: rate[k] for k in ('free', 'km', 'far')})
     if shut(shop):
         seen['shut'] = shut(shop)
     if staff:
-        return seen
+        return dict(seen, commission=COMMISSION)
     seen.pop('claim', None)
     if seen.get('halal') and seen['halal']['until'] < today().isoformat():
         del seen['halal']
@@ -287,7 +297,16 @@ def checkout(body, shop, way):
     lines, prices = zip(*(line(items[p['dish']], p, n) for p, n in wanted))
     subtotal = sum(l['qty'] * p for l, p in zip(lines, prices))
     require(type(body['pickup']) is bool, 'Choose delivery or pickup')
-    fee = 0 if body['pickup'] else shop['fee']
+    place, fee = {}, 0
+    if not body['pickup']:
+        home = SHOPS[shop['id']]
+        place['from'] = [home['lat'], home['lng']]
+        # The pin sets the distance, the fee, the rider's pay and where they go.
+        require(way, 'Set your door on the map')
+        require(way['km'] <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
+        place.update(way, to=body['to'])
+        # Not the road's length, which the phone can't know when it shows the fee.
+        fee = delivery(shop, distance(place['from'], body['to']))
     require(body['promo'] == '' or (body['promo'] == 'FEAST5' and subtotal >= 2500),
             'FEAST5 requires RM 25 in food')
     total = subtotal + fee - (500 if body['promo'] else 0)
@@ -301,34 +320,28 @@ def checkout(body, shop, way):
     if body['pickup']:
         fields['address'] = shop['area']
     require(len(fields['address']) >= 5, 'Enter your full delivery address')
-    place = {}
-    if not body['pickup']:
-        home = SHOPS[shop['id']]
-        place['from'] = [home['lat'], home['lng']]
-        # The pin sets the distance, the rider's pay and where they go.
-        require(way, 'Set your door on the map')
-        require(way['km'] <= RATES['rider']['far'], f"{shop['name']} is too far from this address")
-        place.update(way, to=body['to'])
     return dict(fields, **place, id=body['id'], shop=shop['id'], qty=qty, pickup=body['pickup'],
                 promo=body['promo'], total=total, status='Received', rating=0,
+                # Fixed now, so a new percent never changes an old order. On the menu's prices, since the discount is ours.
+                food=subtotal, commission=subtotal * COMMISSION // 100,
                 picks=picks, lines=list(lines),
                 summary=', '.join(f"{l['qty']} × {l['name']}" + (f" ({', '.join(l['chosen'])})" if l['chosen'] else '')
                                   for l in lines),
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
 
-def tally(db, whose, who):
-    """Completed orders for each day of this week, from Monday to today. An order counts on the Malaysian day it was placed."""
+def tally(db, whose, who, *sums):
+    """Completed orders for each day of this week, from Monday to today, with these amounts added up. An order counts on the Malaysian day it was placed."""
     monday = now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now().weekday())
-    days = [dict(orders=0, total=0, pay=0) for _ in range(now().weekday() + 1)]
+    days = [dict.fromkeys(('orders', *sums), 0) for _ in range(now().weekday() + 1)]
     for row in db.execute(f"SELECT data FROM orders WHERE {whose}=? AND json_extract(data,'$.status')='Completed'"
                           " AND json_extract(data,'$.created')>=?",
                           (who, monday.astimezone(timezone.utc).isoformat(timespec='seconds'))):
         order = json.loads(row[0])
         day = days[min((datetime.fromisoformat(order['created']) - monday).days, len(days) - 1)]
         day['orders'] += 1
-        day['total'] += order['total']
-        day['pay'] += order.get('pay', 0)
+        for k in sums:
+            day[k] += order.get(k, 0)
     return days
 
 
@@ -341,6 +354,8 @@ def view(db, order, role):
     live = order['status'] not in ('Completed', 'Cancelled')
     if role != 'rider':
         seen.pop('pay', None)
+    if role != 'staff':
+        seen.pop('commission', None)
     if live:
         seen['messages'] = db.execute('SELECT COUNT(*) FROM chat WHERE oid=?', (order['id'],)).fetchone()[0]
         seen['shopPhone'] = json.loads(db.execute('SELECT data FROM shops WHERE id=?', (order['shop'],)).fetchone()[0]).get('phone', '')
@@ -411,7 +426,7 @@ def ride(db, route, rider, body):
         return [view(db, o, 'rider') for o in trips(db, rider)]
     if route == 'GET /trips':
         # The total is cash the rider collected. Pay is what they earned.
-        return tally(db, "json_extract(data,'$.rider')", rider)
+        return tally(db, "json_extract(data,'$.rider')", rider, 'total', 'pay')
     if route == 'POST /shift':
         # Without online this is only a new position. One that arrives late cannot put the rider back online.
         online = body['online'] if 'online' in body else me['online']
@@ -528,7 +543,7 @@ def handle(db, route, key, body):
         return dict(admin=admin, shop='' if admin else seller[0])
     if route == 'GET /sales':
         require(seller, 'Access denied')
-        return [dict(orders=d['orders'], total=d['total']) for d in tally(db, 'shop', seller[0])]
+        return tally(db, 'shop', seller[0], 'total', 'food', 'commission')
     if route in ('GET /riders', 'GET /reports') or route.startswith('GET /paper/') or route == 'POST /papers':
         require(admin, 'Access denied')
         if route == 'GET /riders':

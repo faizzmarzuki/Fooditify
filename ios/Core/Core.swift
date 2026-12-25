@@ -37,9 +37,12 @@ struct Pick: Codable, Equatable {
     }
     var chosen: [String] { (size.isEmpty ? [] : [size]) + extras }
 }
+/// What distance adds to a delivery: nothing for the `free` first km, then `km` sen for each further km started, up to `far` km.
+struct Rate: Codable { var free = 2, km = 80, far = 12 }
 struct Shop: Codable, Identifiable {
     let id, name, category, rating, area: String
-    let mins, fee: Int
+    let mins: Int
+    var fee: Int
     let items: [Dish]
     let closed: Bool?
     /// Checked by an admin. Customers only get it while it is valid.
@@ -53,7 +56,25 @@ struct Shop: Codable, Identifiable {
     /// The shop's own photo. Without one it uses the photo that ships with the app.
     var photo: String? = nil
     var phone: String? = nil
+    /// The percent of the food Foodify takes. Only the shop gets it.
+    var commission: Int? = nil
+    var lat: Double? = nil, lng: Double? = nil
+    var rate: Rate? = nil
+    /// Road km to the customer's door, once `to` knows it. Then the fee is what they pay.
+    var km: Double? = nil
     var art: String { photo ?? id }
+    var tooFar: Bool { km.map { $0 > Double((rate ?? Rate()).far) } ?? false }
+    /// This shop for a customer at that door. The server works out the same fee, so change them together.
+    func to(_ door: [Double]) -> Shop {
+        guard let lat, let lng else { return self }
+        let rate = rate ?? Rate(), (y1,x1) = (lat * .pi/180,lng * .pi/180), (y2,x2) = (door[0] * .pi/180,door[1] * .pi/180)
+        let h = pow(sin((y2-y1)/2),2)+cos(y1)*cos(y2)*pow(sin((x2-x1)/2),2)
+        let km = (6371*2*asin(sqrt(h))*1.3*10).rounded()/10
+        var shop = self
+        shop.km = km
+        shop.fee += rate.km*Int(max(0,km-Double(rate.free)).rounded(.up))
+        return shop
+    }
     /// Why nobody can order now.
     var away: String? { closed == true ? "Paused" : shut.map { "Closed  ·  "+$0 } }
 }
@@ -63,6 +84,8 @@ struct DayTotal: Codable, Equatable {
     var total: Int
     /// What a rider earned.
     var pay: Int? = nil
+    /// What the shop sold at menu prices, and Foodify's part of it.
+    var food: Int? = nil, commission: Int? = nil
 }
 let days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
 func clock(_ t: String) -> String {

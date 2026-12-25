@@ -108,6 +108,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [ ] Shop page: sticky menu sections and search in menu, once menus have sections and more than two dishes.
 - [x] Dish sheet: sizes, extras, a note, quantity and a running price. Lines can be changed in the bag.
 - [x] Bag and checkout: edit, delivery or pickup, arrival time, promo, fees and total in plain sight.
+- [x] Delivery fee by distance, at least RM 3.00, exact on every card once the door is set, and "Too far to deliver" beyond 12 km.
 - [ ] Checkout: payment method.
 - [x] Halal and vegetarian filters. Shops send a halal certificate, an admin checks it, and it shows until it expires. Shops mark vegetarian dishes themselves.
 - [x] Live tracking: full-screen map with the rider, the route and what is left of it, arrival time, call, chat, cancel while allowed.
@@ -135,6 +136,8 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Sizes and extras for each dish, and on kitchen tickets with the customer's note.
 - [x] Menu editing: changing the name, description or photo of a dish already on the menu.
 - [x] Sales: orders and takings for today and each day this week.
+- [x] Commission: 15% of the food recorded on every order. Sales shows what the shop keeps this week.
+- [ ] Bill shops for commission, once they agree to it and riders' cash is settled.
 - [x] Past orders: finished, declined and cancelled, by day.
 - [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
 
