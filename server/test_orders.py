@@ -133,7 +133,9 @@ class Orders(unittest.TestCase):
             return self.call('orders', dict(self.order, id=str(uuid.uuid4()), qty=dict(burger=1), promo=promo, pickup=True, total=total))
         with self.assertRaisesRegex(ValueError, 'RM 50'):
             order(4999, 4499)
-        self.assertEqual([order(4999, 4999, '')['total'], order(5000, 4500)['total']], [4999, 4500])
+        price = lambda o: [o[k] for k in ('food', 'fee', 'discount', 'total')]
+        self.assertEqual([price(order(4999, 4999, '')), price(order(5000, 4500))], [[4999, 0, 0, 4999], [5000, 0, 500, 4500]])
+        self.assertEqual(price(self.call('orders', dict(self.order, qty=dict(burger=1), total=4800))), [5000, 300, 500, 4800])
         # The smallest order with the code still covers the rider or walker, however far it is.
         for kind, far in (('rider', 121), ('walker', 16)):
             for km in (n / 10 for n in range(far)):
@@ -407,6 +409,11 @@ class Orders(unittest.TestCase):
             for route in (path, 'riders', 'reports'):
                 with self.subTest(route=route), self.assertRaises(ValueError):
                     self.call(route, user=user)
+        # A renewal, even a refused one, never cancels the approval before it.
+        late = (api.today() + timedelta(days=9)).isoformat()
+        for _ in range(2):
+            self.assertEqual(self.call('papers', dict(doc='licence', photo=self.jpeg, until=late), key)['missing'], [])
+        self.assertEqual(self.call('papers', dict(rider=made['rider'], doc='licence', ok=False), api.ADMIN)['missing'], [])
         oid = self.cooking()
         later = api.now() + timedelta(days=2)
         with patch.object(api, 'now', lambda: later):

@@ -1,6 +1,9 @@
 import api
 import base64
+import hashlib
+import hmac
 import json
+import payments
 import tempfile
 import threading
 import time
@@ -94,5 +97,64 @@ class HTTP(unittest.TestCase):
                     send('rider', api.ADMIN, dict(rider=made['rider']))
                     with self.assertRaises(HTTPError):
                         wait.result(5)
+                finally:
+                    server.shutdown()
+
+    def test_payment(self):
+        stripe = payments.Stripe('key', 'secret')
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(payments, 'GATEWAYS', [payments.Test(), stripe]), ThreadPoolExecutor(1) as pool:
+            api.DB = work + '/pay.sqlite'
+            api.initialize()
+            with api.ThreadingHTTPServer(('127.0.0.1', 0), api.Handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                base, key = 'http://127.0.0.1:%d' % server.server_port, str(uuid.uuid4())
+
+                def send(route, body=None, seen=''):
+                    request = Request(base + route, json.dumps(body).encode() if body else None, {'Authorization': 'Bearer ' + key, 'If-None-Match': seen})
+                    with urlopen(request, timeout=10) as response:
+                        return json.load(response), response.headers['ETag']
+
+                def order(method):
+                    data = dict(id=str(uuid.uuid4()), shop='pizza', qty={'pizza': 1}, picks={'pizza': dict(dish='pizza', size='10-inch')}, pickup=False,
+                                to=[3.158, 101.712], total=2700, note='', promo='', phone='0123456789', name='Test', address='Unit 77, KL', method=method)
+                    return send('/orders', data)[0]
+                try:
+                    made = order('fpx')
+                    self.assertEqual(made['status'], 'Unpaid')
+                    url = send('/pay', dict(id=made['id'], method='fpx'))[0]['url']
+                    with urlopen(base + url, timeout=5) as page:
+                        self.assertIn(b'RM 27.00', page.read())
+                    waiting = pool.submit(send, '/orders', None, send('/orders')[1])
+                    time.sleep(.3)
+                    self.assertFalse(waiting.done())
+                    with urlopen(Request(base + url + '/paid', b''), timeout=5) as page:
+                        self.assertTrue(page.url.endswith('/done'))
+                        self.assertIn(b'foodify://paid', page.read())
+                    live = waiting.result(5)[0][0]
+                    self.assertEqual((live['status'], live['paid'], live['cash']), ('Received', True, 0))
+                    with urlopen(base + url, timeout=5) as page:
+                        self.assertIn(b'over', page.read())
+
+                    # A webhook only counts with the right signature, and then the provider is asked.
+                    made = order('card')
+                    with mock.patch.object(payments, 'offered', lambda: dict(card=stripe)), mock.patch.object(stripe, 'open', return_value=('cs_1', 'https://pay')):
+                        send('/pay', dict(id=made['id'], method='card'))
+                    raw = json.dumps(dict(type='checkout.session.completed', data=dict(object=dict(id='cs_1')))).encode()
+                    at = str(int(time.time()))
+
+                    def hook(secret):
+                        sign = hmac.new(secret, at.encode() + b'.' + raw, hashlib.sha256).hexdigest()
+                        with urlopen(Request(base + '/hook/stripe', raw, {'Stripe-Signature': f't={at},v1={sign}'}), timeout=5) as response:
+                            return response.status
+                    status = lambda: next(o['status'] for o in send('/orders')[0] if o['id'] == made['id'])
+                    with mock.patch.object(stripe, 'state', return_value=('paid', 2700)) as state:
+                        with self.assertRaises(HTTPError) as bad:
+                            hook(b'wrong')
+                        self.assertEqual((bad.exception.code, state.called, status()), (400, False, 'Unpaid'))
+                        self.assertEqual((hook(b'secret'), status()), (200, 'Received'))
+                    # A wrong kind of value gets an answer, not a dropped connection.
+                    with self.assertRaises(HTTPError) as bad:
+                        send('/apply', dict(shop=5, name='a', area='b', phone='0123456789'))
+                    self.assertEqual(bad.exception.code, 400)
                 finally:
                     server.shutdown()

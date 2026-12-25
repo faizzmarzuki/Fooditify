@@ -1,142 +1,589 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foodify • Restaurant desk</title>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ffb81c'/%3E%3Cpath d='M9 13h14l-1.5 11h-11zM12.500 13a3.500 3.500 0 0 1 7 0' fill='none' stroke='%231a1917' stroke-width='2.500' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Foodify desk</title>
 <style>
-body{font:16px/1.55 system-ui;color:#523700;background:#ffefc7;margin:4% auto;max-width:1024px;padding:16px}
-article,header{background:#fffcf5;border-radius:18px;padding:20px;margin:12px 0}
-b{color:#864711}h1{letter-spacing:-1.5px}input,button,select{font:inherit;border:1px solid #93744a;color:#523700;accent-color:#523700;padding:9px;border-radius:10px;margin:4px;max-width:85%}
-button{background:#523700;color:#ffefc7;cursor:pointer;border:none;padding-inline:16px}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:20px}small{display:block;color:#705639}article{overflow-wrap:anywhere}
+/* The apps' colours, sizes and corners. Values and when to use each are in MILESTONE.md. */
+:root{--mango:#ffb81c;--onmango:#1a1917;--ink:#1a1917;--muted:#6b6862;--page:#f5f4f2;--card:#fff;--soft:#f5f4f2;--line:#e6e4e0;--danger:#c8321a;--ondanger:#fff;--good:#1b7f47;--word:#523700}
+@media(prefers-color-scheme:dark){:root{--ink:#f5f4f2;--muted:#a8a49c;--page:#141312;--card:#211f1d;--soft:#35322e;--line:#35322e;--danger:#ff7a5c;--ondanger:#141312;--good:#5cc98a;--word:#ffefc7}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--page);overflow-wrap:anywhere}
+h1,h2,h3,p,ul{margin:0;padding:0}h1{font-size:24px;line-height:30px;letter-spacing:-.3px}h2{font-size:18px;line-height:24px;font-weight:600}h3,strong{font-size:16px;font-weight:600}
+h1:focus,article:focus{outline:none}:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+a{color:inherit;text-underline-offset:3px}small,.muted{color:var(--muted)}small{font-size:13px}
+button,.button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:var(--soft);color:var(--ink);cursor:pointer}
+button:hover{filter:brightness(.95)}button[aria-busy=true],button:disabled{opacity:.55;cursor:default}
+.main{background:var(--mango);color:var(--onmango)}.red{color:var(--danger)}dialog .red{background:var(--danger);color:var(--ondanger)}
+input,select{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--muted);border-radius:12px;background:var(--card);color:inherit;max-width:100%}
+input[type=radio]{min-height:0;width:20px;height:20px;margin:0;accent-color:var(--ink)}
+label{display:grid;gap:4px;font-size:14px;font-weight:500}label>*{font-size:16px;font-weight:400}label.pick{display:flex;gap:12px;align-items:center;min-height:44px;font-size:16px}
+.why{color:var(--danger);font-weight:500}.why:empty{display:none}a.button{display:inline-flex;align-items:center;text-decoration:none}main>div button:not(.main){background:var(--card);border:1px solid var(--line)}.skip{position:fixed;left:-999px}.skip:focus{left:12px;top:12px;z-index:9;background:var(--card)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.word{font-size:24px;font-weight:700;letter-spacing:-.6px;color:var(--word)}
+
+#enter{max-width:400px;margin:14vh auto 0;padding:0 16px}#enter form{display:grid;gap:16px;margin-top:16px;padding:24px}
+#desk{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+#bar{display:none}#nav{position:sticky;top:0;inset-inline:auto;width:auto;height:100vh;margin:0;padding:20px 12px;border:0;border-right:1px solid var(--line);background:var(--card);color:inherit;display:flex;flex-direction:column;gap:4px;overflow:auto}
+#nav .word{padding:0 12px 16px}#nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border-radius:12px;text-decoration:none;font-weight:500}
+#nav a:hover{background:var(--soft)}#nav a[aria-current]{background:var(--ink);color:var(--card);font-weight:600}
+#nav button{text-align:start;background:none;padding-inline:12px;font-weight:500}#nav button:hover{background:var(--soft)}#nav hr{width:100%;border:0;margin:auto 0 0}
+.count{font-size:13px;font-weight:600;line-height:20px;padding:0 8px;border-radius:10px;background:var(--mango);color:var(--onmango);white-space:nowrap}
+#work{padding:24px clamp(16px,3vw,40px) 64px;max-width:1440px;width:100%}
+#down{margin-bottom:16px;padding:12px 16px;border-radius:12px;background:var(--danger);color:var(--ondanger);font-weight:500}#down:empty{display:none}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;align-items:start}
+.wide{grid-column:1/-1}h2.wide{margin-top:12px}.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.apart{justify-content:space-between}.end{align-items:end}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:12px;align-content:start}
+article.card{content-visibility:auto;contain-intrinsic-size:auto 280px}.alarm{border:2px solid var(--danger)}.alarm>.flag{color:var(--danger);font-weight:600}
+.badge{font-size:14px;font-weight:500;line-height:20px;padding:4px 10px;border-radius:8px;background:var(--soft);white-space:nowrap}.badge.good{color:var(--good)}.badge.bad{color:var(--danger)}.badge.new{background:var(--ink);color:var(--card)}
+ul{list-style:none;display:grid;gap:4px}.num{font-variant-numeric:tabular-nums}.lines{padding-block:12px;border-block:1px solid var(--line)}
+.chips button{font-size:14px;font-weight:500;background:var(--card);border:1px solid var(--line)}main>.chips button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.sum{font-size:34px;line-height:40px;font-weight:700;letter-spacing:-.6px}
+
+table{width:100%;border-collapse:collapse;font-size:14px}caption{text-align:start;font-size:18px;font-weight:600;padding-bottom:12px}
+th{font-size:13px;font-weight:500;color:var(--muted);text-align:start}th,td{padding:8px 12px 8px 0;vertical-align:middle}td{border-top:1px solid var(--line)}
+td:last-child,th:last-child{padding-right:0;text-align:end}td small{display:block}tfoot td{font-weight:600}.ref{user-select:all}
+dialog{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:0;border-radius:24px;padding:24px;background:var(--card);color:inherit}dialog::backdrop{background:#0009}
+dialog form,dialog .body{display:grid;gap:16px}dialog img{display:block;max-width:100%;max-height:52vh;margin:auto;border-radius:12px}dialog input:not([type=radio]){width:100%}
+.talk{max-height:44vh;overflow:auto;gap:8px}.talk li{padding:8px 12px;border-radius:12px;background:var(--soft)}
+#said{position:fixed;inset:auto 16px 16px auto;max-width:calc(100vw - 32px);padding:12px 16px;border-radius:12px;background:var(--ink);color:var(--card);font-weight:500}#said:empty{display:none}
+details.card{display:block}summary{cursor:pointer;font-weight:600;min-height:28px}details[open] summary{margin-bottom:12px}
+
+@media(max-width:900px){
+#desk{display:block}#bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+#nav{position:fixed;inset:61px 0 auto;height:auto;max-height:calc(100dvh - 61px);width:100%;padding:12px;border:0;border-bottom:1px solid var(--line)}#nav:not(:popover-open){display:none}#nav::backdrop{background:#0009;top:61px}#nav .word{display:none}
+#work{padding-top:16px}}
+@media(max-width:760px){
+/* Each row of a table becomes its own list of names and values. */
+table,tbody,tfoot,tr,td,caption{display:block}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+tr{padding:12px 0;border-top:1px solid var(--line)}td,td:last-child{display:flex;justify-content:space-between;gap:16px;padding:4px 0;border:0;text-align:end}td::before{content:attr(data-of);color:var(--muted);text-align:start}td:empty{display:none}td:has(>button){display:block}td:has(>button)::before{content:none}td>button{width:100%}}
+@media(prefers-reduced-motion:no-preference){dialog[open],#said:not(:empty){animation:in .2s ease-out}@keyframes in{from{opacity:0;translate:0 8px}}}
 </style>
-<header><h1><b>Foodify</b> / Restaurant desk</h1>
-<form><input type=password placeholder="Staff key" required><button>Sign in</button></form>
-<div hidden id="panel"><select></select><button onclick="refresh()">Refresh</button><button id="assign" hidden>Issue new seller key</button><button id="rider" hidden>Add a rider or walker</button><button id="team" hidden>Riders and reports</button><button onclick="location.reload()">Sign out</button></div>
-</header>
-<dialog style="max-width:720px;width:90%;border:none;border-radius:18px;color:inherit;font:inherit"></dialog>
-<div role=alert></div><main><section></section><aside></aside></main>
+
+<div id="enter">
+<div class="word">Foodify</div>
+<form class="card"><h1>Desk</h1><label>Staff key<input type="password" autocomplete="off" required aria-describedby="wrong"></label><p id="wrong" class="why" role="alert"></p><button class="main">Sign in</button></form>
+</div>
+<div id="desk" hidden>
+<a class="skip button" href="#" onclick="$('h1').focus();return false">Skip to content</a>
+<header id="bar"><span class="word">Foodify</span><button popovertarget="nav">Menu <span id="all"></span></button></header>
+<nav id="nav" popover aria-label="Desk"></nav>
+<div id="work"><div id="down" role="alert"></div><main></main></div>
+</div>
+<div id="said" role="status"></div>
+
 <script>
-const $=s=>document.querySelector(s), picker=$('select')
-let token, role, tag='', past=20
+const $=s=>document.querySelector(s), main=$('main')
+const ways={card:'Card',fpx:'Online banking (FPX)',wallet:'E-wallet',duitnow:'DuitNow QR',cash:'Cash'}
+const banks={stripe:'Stripe',curlec:'Curlec',hitpay:'HitPay',test:'Test payments'}
+const papers={ic:'MyKad',selfie:'Photo of face',licence:'Driving licence',roadtax:'Road tax',insurance:'Insurance cover note'}
+const names={buyer:'Customer',staff:'Shop',rider:'Rider'}, kinds={rider:'Rider',walker:'Walker'}
+const kindsOf={accident:'Accident',breakdown:'Breakdown',unreachable:'Customer can’t be reached',closed:'Shop closed'}
+const paths={menu:'menu',payments:'payments',settle:'settle',riders:'riders',reports:'reports',applies:'applies'}
+const data={}, failed={}, pick={shop:'',state:'',owed:'To settle'}
+let token, role, tag='', past=20, found=null, talk=null
+
 async function api(path,body,seen=''){
- const res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'If-None-Match':seen},body:JSON.stringify(body)})
- const data=await res.json()
+ let res,data
+ try{
+  res=await fetch('/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'If-None-Match':seen},body:body&&JSON.stringify(body)})
+  data=await res.json()
+ }catch{throw Object.assign(Error('Can’t reach the server. '+(body?'It may still have gone through, so check before you do it again.':'Try again in a moment.')),{lost:true})}
  if(!res.ok)throw Error(data.error)
- if(path.startsWith('orders/'))tag=res.headers.get('ETag')
+ if(path==='orders/'+past)tag=res.headers.get('ETag')
  return data
 }
-function error(e){$('[role=alert]').textContent=e.message}
-function el(parent,tag,text=''){let a=document.createElement(tag);a.textContent=text;parent.append(a);return a}
-function act(parent,label,fn){el(parent,'button',label).onclick=async()=>{try{await fn();await refresh()}catch(e){error(e)}}}
-$('form').onsubmit=async e=>{
- e.preventDefault()
- try{
- token=$('input').value.trim();role=await api('staff')
- for(const s of await api('menu'))if(role.admin||role.shop===s.id)el(picker,'option',s.name).value=s.id
- $('form').hidden=true;$('#panel').hidden=false;$('#assign').hidden=$('#rider').hidden=$('#team').hidden=!role.admin
- await refresh()
- watch()
- }catch(e){error(e)}
+/** An element. What it holds goes in as text, never as HTML. */
+function h(tag,props,...kids){
+ const a=document.createElement(tag)
+ for(const [k,v] of Object.entries(props||{}))if(v!==undefined)k in a?a[k]=v:a.setAttribute(k,v)
+ a.append(...kids.flat().filter(x=>x||x===0))
+ return a
 }
-picker.onchange=()=>refresh()
-$('#assign').onclick=async()=>{
- if(confirm('Replace the current seller key for this restaurant?'))try{
- prompt('Copy this key now. It will only be shown once.',(await api('assign',{shop:picker.value})).token)
- }catch(e){error(e)}
+const rm=sen=>(sen<0?'−':'')+'RM '+(Math.abs(sen)/100).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2})
+const sen=text=>/^\d{1,6}(\.\d{1,2})?$/.test(text.trim())?Math.round(text*100):0
+const zone={timeZone:'Asia/Kuala_Lumpur'}, clock=new Intl.DateTimeFormat('en-MY',{...zone,day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})
+const when=at=>clock.format(new Date(typeof at==='number'?at*1000:at)), short=id=>'#'+id.slice(0,8)
+const day=(date,plus=0)=>new Date(Date.parse(date)+plus*864e5).toLocaleDateString('en-MY',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})
+const badge=(text,kind='')=>h('span',{class:'badge '+kind},text), dial=n=>h('a',{href:'tel:'+n},n)
+const shops=()=>data.menu||[], shopName=id=>shops().find(s=>s.id===id)?.name||id
+const ended=o=>['Completed','Cancelled'].includes(o.status), left=at=>{const s=Math.max(0,Math.round(at-Date.now()/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function say(text){$('#said').textContent=text;clearTimeout(say.t);say.t=setTimeout(()=>$('#said').textContent='',5000)}
+
+/** Runs once at a time, and shows what went wrong under the button. */
+async function run(button,fn){
+ if(button.ariaBusy==='true')return
+ const row=button.closest('.acts,td')||button, bad=row.nextElementSibling
+ if(bad?.matches('p.why'))bad.remove()
+ row.querySelector?.('p.why')?.remove()
+ button.ariaBusy='true'
+ try{await fn()}catch(e){
+  const p=h('p',{class:'why',role:'alert'},e.message)
+  row.tagName==='TD'?row.append(p):row.after(p)
+  // It may have worked. A second press could pay twice.
+  if(e.lost&&button.type==='submit')button.disabled=true
+ }
+ button.ariaBusy=null
 }
-$('#rider').onclick=async()=>{
- const name=prompt('Name')
- if(!name)return
- const kind=confirm('Does '+name+' ride a motorcycle?\n\nOK for a rider, Cancel for someone who walks.')?'rider':'walker'
- try{prompt('Copy this '+kind+' key now. It will only be shown once.',(await api('rider',{name,kind})).token)}catch(e){error(e)}
+function act(label,fn,kind=''){
+ const b=h('button',{type:'button',class:kind},label)
+ b.onclick=()=>run(b,fn)
+ return b
 }
-const papers={ic:'MyKad',selfie:'Photo of face',licence:'Driving licence',roadtax:'Road tax',insurance:'Insurance cover note'}
-$('#team').onclick=async()=>{try{await team();$('dialog').showModal()}catch(e){error(e)}}
-async function team(){
- const [riders,reports]=await Promise.all([api('riders'),api('reports')]),box=$('dialog');box.replaceChildren()
- el(box,'button','Close').onclick=()=>box.close()
- el(box,'h2','Riders and walkers')
- if(!riders.length)el(box,'p','Nobody added yet')
- for(const r of riders){
- el(box,'h3',r.name+' · '+(r.kind==='walker'?'Walker':'Rider'))
- el(box,'p',(r.phone||'No phone yet')+' · '+(r.missing.length?'Can’t go online. Missing: '+r.missing.map(d=>papers[d]).join(', '):'All documents approved'))
- for(const [doc,p] of Object.entries(r.papers||{})){
- if(p.state!=='waiting')continue
- const row=el(box,'p',papers[doc]+(p.until?' · expires '+p.until:'')+' ')
- el(row,'button','View').onclick=async e=>{try{
- const img=new Image();img.alt=papers[doc]+' of '+r.name;img.style='display:block;max-width:100%;margin:8px 0'
- img.src='data:image/jpeg;base64,'+(await api('paper/'+r.id+'/'+doc)).photo;e.target.replaceWith(img)
- for(const ok of [true,false])el(row,'button',ok?'Approve':'Refuse').onclick=async()=>{try{await api('papers',{rider:r.id,doc,ok})}catch(e){alert(e.message)};await team()}
- }catch(e){alert(e.message)}}
+/** Remembers what has the focus, to give it back when that part is drawn again. */
+function keep(){
+ const had=document.activeElement, key=had.closest('[data-key]')?.dataset.key, text=had.textContent
+ return ()=>{
+  if(!key||had.isConnected&&document.activeElement!==document.body)return
+  const box=main.querySelector(`[data-key="${CSS.escape(key)}"]`)
+  ;([...box?.querySelectorAll('button,a,select')||[]].find(b=>b.textContent===text)||box?.querySelector('button')||$('h1'))?.focus({preventScroll:true})
  }
+}
+/** A dialog. With `go`, its button runs it, and the dialog stays with the reason when that fails. */
+function sheet(title,body,yes,go,{no=yes?'Back':'Close',red}={}){
+ const back=keep(), shut=h('button',{type:'button'},no), ok=yes&&h('button',{class:red?'red':'main'},yes)
+ const form=h('form',{},h('h2',{id:'title'},title),body,h('div',{class:'row acts'},shut,ok)), d=h('dialog',{'aria-labelledby':'title'},form)
+ d.end=()=>{if(!d.isConnected)return;d.close();d.remove();talk=null;back()}
+ shut.onclick=d.onclose=d.end
+ form.onsubmit=e=>{e.preventDefault();if(ok)run(ok,async()=>{const then=await go();d.end();then?.()})}
+ document.body.append(d);d.showModal()
+ return d
+}
+/** What has to happen once the server has said yes. */
+const done=text=>async()=>{say(text);await refresh()}
+function once(title,key){
+ const field=h('input',{readOnly:true,value:key})
+ field.onfocus=()=>field.select()
+ sheet(title,[h('p',{},'Copy this key now. It is only shown once.'),h('label',{},'Key',field),act('Copy key',async()=>{
+  try{await navigator.clipboard.writeText(key)}catch{field.focus();throw Error('Copying didn’t work. Select the key and copy it yourself.')}
+  say('Key copied');field.select()
+ })])
+}
+
+/** Draws only the parts that changed. A list of hundreds stays quick, and nothing moves under someone who is typing. */
+function show(parts){
+ const back=keep(), old=new Map([...main.children].map(c=>[c.dataset.key,c]))
+ const next=parts.filter(Boolean).map(([key,about,build])=>{
+  const was=old.get(key), now=JSON.stringify(about,(k,v)=>['lat','lng','step','path'].includes(k)?undefined:v)??''
+  if(was&&(was.about===now||[...was.querySelectorAll('input')].some(i=>i.value!==i.defaultValue)))return was
+  const a=build();a.dataset.key=key;a.about=now
+  return a
+ }), stay=new Set(next)
+ for(const c of [...main.children])if(!stay.has(c))c.remove()
+ next.forEach((a,i)=>{if(main.children[i]!==a)main.insertBefore(a,main.children[i]||null)})
+ back()
+}
+const title=(text,...more)=>h('div',{class:'wide row apart'},h('h1',{tabIndex:-1},text),...more)
+const head=(key,text)=>['h:'+key,text,()=>h('h2',{class:'wide'},text)], none=(key,text)=>['none:'+key,text,()=>h('p',{class:'wide muted'},text)]
+const chips=(name,all,on,set)=>h('div',{class:'row chips wide',role:'group','aria-label':name},all.map(([value,text])=>
+ h('button',{type:'button','aria-pressed':String(value===on),onclick:()=>{set(value);paint()}},text)))
+/** Rows that turn into lists on a phone, so the roles are written out. */
+function table(name,heads,rows,foot){
+ const line=(cells,key)=>h('tr',{role:'row','data-key':key},cells.map((c,i)=>h('td',{role:'cell','data-of':heads[i]},c)))
+ return h('section',{class:'card wide'},h('table',{role:'table'},h('caption',{},name),
+  h('thead',{role:'rowgroup'},h('tr',{role:'row'},heads.map(t=>h('th',{role:'columnheader',scope:'col'},t)))),
+  h('tbody',{role:'rowgroup'},rows.map(r=>line(r.cells,r.key))),foot&&h('tfoot',{role:'rowgroup'},line(foot))))
+}
+
+// Orders
+const states={Received:'New',Preparing:'Preparing',Ready:'Ready','On the way':'On the way',Completed:'Completed',Cancelled:'Cancelled'}
+const flags={accident:['The rider had an accident','Call the rider first, then the customer. Cancel the order if the food can’t arrive.'],
+ breakdown:['The rider broke down','Call the rider. Cancel the order if the food can’t arrive.'],
+ unreachable:['The rider can’t reach the customer','Call the customer and ask them to pick up the phone.']}
+const flag=o=>ended(o)?null:flags[o.problem]||(o.norider?['No rider has taken this for 5 minutes',role.admin?'Ask the shop to bring it, or keep waiting for a rider.':'Bring it yourself, or keep waiting for a rider.']:null)
+function order(o){
+ const alarm=flag(o), online=o.method&&o.method!=='cash', next={Received:'Preparing',Preparing:'Ready',Ready:o.pickup?'Completed':'On the way','On the way':'Completed'}[o.status]
+ const verb={Preparing:'Start preparing',Ready:'Mark ready','On the way':'Bring it without a rider',Completed:o.pickup?'Mark collected':'Mark delivered'}[next]
+ const mark=()=>api('update',{id:o.id,status:next}).then(done(short(o.id)+' is now '+states[next].toLowerCase()))
+ return h('article',{class:'card'+(alarm?' alarm':''),tabIndex:-1},
+  alarm&&h('p',{class:'flag'},alarm[0]),alarm&&h('p',{},alarm[1]),
+  h('div',{class:'row apart'},h('h3',{},role.admin?shopName(o.shop):o.name),badge(states[o.status]||o.status,{Received:'new',Completed:'good',Cancelled:'bad'}[o.status])),
+  o.until&&h('p',{},'Answer within ',h('strong',{class:'num','data-until':o.until},left(o.until)),', or it cancels itself'),
+  h('div',{class:'row apart'},h('strong',{},rm(o.total)),badge(online?'Paid online · '+ways[o.method]:ended(o)?'Cash':'Cash to collect')),
+  h('ul',{class:'lines'},(o.lines||[{qty:'',name:o.summary,chosen:[]}]).map(l=>h('li',{},(l.qty&&l.qty+' × ')+l.name+l.chosen.map(c=>' + '+c).join(''),l.note&&h('small',{},' “'+l.note+'”')))),
+  h('ul',{},
+   h('li',{},o.name,o.phone&&' · ',o.phone&&dial(o.phone)),
+   h('li',{},o.pickup?'Pickup':o.address?'Deliver to '+o.address:'Delivery'),
+   o.leave&&h('li',{},'Leave it at the door'),
+   o.note&&h('li',{},'Note: '+o.note),
+   o.rider&&h('li',{},(kinds[o.riderKind]||'Rider')+': '+o.riderName,o.riderPhone&&' · ',o.riderPhone&&dial(o.riderPhone)),
+   o.rider&&!ended(o)&&h('li',{},'Pickup code ',h('strong',{class:'num'},o.code)),
+   o.near&&h('li',{},o.status==='On the way'?'Almost at the door':'The rider is almost at the shop'),
+   role.admin&&o.shopPhone&&h('li',{},'Shop: ',dial(o.shopPhone)),
+   o.reason&&h('li',{},'Reason: '+o.reason),
+   o.refund&&h('li',{},rm(o.refund.sen)+(o.refund.done?' refunded':' on its way back to the customer')),
+   o.rating>0&&h('li',{},o.rating+' of 5 stars')),
+  h('small',{},short(o.id)+' · '+when(o.created)+(o.commission&&o.status!=='Cancelled'?' · Commission '+rm(o.commission):'')),
+  h('div',{class:'row acts'},
+   // Once a rider has it, only the rider says it was picked up and delivered.
+   next&&!(o.rider&&['On the way','Completed'].includes(next))&&act(verb,mark,o.status==='Received'?'main':''),
+   (role.admin||!ended(o))&&act('Chat'+(o.messages?' ('+o.messages+')':''),()=>chat(o)),
+   role.admin&&o.proof&&act('Door photo',async()=>sheet('Left at the door',h('img',{src:jpeg((await api('proof/'+o.id)).photo),alt:'The food at the door, order '+short(o.id)}))),
+   role.admin&&o.rider&&!ended(o)&&act('Remove rider',()=>remove(o)),
+   (o.status==='Received'||role.admin&&!ended(o))&&act(role.admin?'Cancel order':'Decline',()=>cancel(o),'red')))
+}
+const jpeg=photo=>'data:image/jpeg;base64,'+photo
+function remove(o){
+ sheet('Remove '+o.riderName+'?',h('p',{},o.status==='On the way'
+  ?'The food is already with them, and no other rider is offered this order. The shop has to bring it, or you cancel it.':'The order goes back on offer for other riders.'),
+  'Remove rider',()=>api('release',{id:o.id}).then(()=>done(o.riderName+' was removed')),{red:true})
+}
+async function cancel(o){
+ let back='The customer pays in cash, so nothing goes back.'
+ if(o.method&&o.method!=='cash'){
+  const paid=role.admin?(await api('payments')).filter(p=>p.order===o.id&&p.state==='paid'):[]
+  const sum=paid.length?paid.reduce((n,p)=>n+p.sen-p.refunded,0):o.refund?NaN:o.total
+  back=sum?rm(sum)+' goes back to the customer, the way they paid: '+ways[o.method]+'.'+slow(o.method)
+   :sum===0?'Everything was refunded before, so nothing more goes back.':'What the customer paid and didn’t get back yet goes back to them.'
  }
- el(box,'h2','Reports')
- if(!reports.length)el(box,'p','No reports')
- const names={buyer:'Customer',staff:'Shop',rider:'Rider'}
- for(const x of reports){
- const card=el(box,'article');el(card,'b',names[x.by]+' about the '+names[x.about].toLowerCase());el(card,'small','#'+x.order.slice(0,8)+' · '+new Date(x.at*1000).toLocaleString());el(card,'p',x.text)
- el(card,'button','Read the chat').onclick=async e=>{try{
- const all=await api('chat/'+x.order),list=el(card,'div');e.target.remove()
- if(!all.length)el(list,'p','No messages')
- for(const c of all)el(list,'p',names[c.who]+': '+c.text)
- }catch(e){alert(e.message)}}
+ const why=h('input',{required:true,maxLength:120}), quick=role.admin?['No rider is free','The shop can’t make it','We couldn’t reach you']:['Too busy right now','Something is sold out','Closing soon']
+ sheet((role.admin?'Cancel ':'Decline ')+short(o.id)+'?',[h('p',{},h('strong',{},back)),
+  h('div',{class:'row chips',role:'group','aria-label':'Common reasons'},quick.map(q=>h('button',{type:'button',onclick:()=>{why.value=q;why.focus()}},q))),
+  h('label',{},'Reason, which the customer sees',why)],
+  role.admin?'Cancel order':'Decline order',async()=>{
+   if(!why.value.trim())throw Error('Write a reason')
+   await api('update',{id:o.id,status:'Cancelled',reason:why.value.trim()})
+   return done(short(o.id)+' was cancelled')
+  },{no:'Keep order',red:true})
+}
+async function chat(o){
+ const list=h('ul',{class:'talk',tabIndex:0,'aria-label':'Messages'}), text=h('input',{maxLength:500,required:true}), live=!role.admin&&!ended(o)
+ let id, was
+ const load=async()=>{
+  const all=await api('chat/'+o.id)
+  if(was===all.length)return
+  was=all.length
+  list.replaceChildren(...all.length?all.map(c=>h('li',{},h('small',{},names[c.who]+' · '+when(c.at)),h('div',{},c.text))):[h('li',{},'No messages')])
+  list.scrollTop=list.scrollHeight
  }
+ await load()
+ const send=act('Send',async()=>{
+  if(!text.value.trim())throw Error('Write a message')
+  // The same id until it arrives, so trying again sends it once.
+  await api('chat',{id:o.id,text:text.value,message:id||=crypto.randomUUID()})
+  id='';text.value='';await load();text.focus()
+ },'main')
+ text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();send.click()}}
+ sheet('Chat · '+short(o.id),[list,live&&h('label',{},'Message to everyone on this order',text),live&&h('div',{class:'row acts'},send)].filter(Boolean))
+ list.scrollTop=list.scrollHeight
+ talk=load
+}
+/** One order, from a payment or a report. The list only has the newest that ended. */
+async function seek(id){
+ found={id}
+ // shortcut: reads up to 9999 orders of each shop to find one, ask the server for it by id once there are thousands
+ try{found.order=(await api('orders/9999')).find(o=>o.id===id)}catch(e){found.error=e.message}
+ paint()
+}
+const link=id=>h('a',{href:'#orders/'+id,class:'num'},short(id))
+function orders(id){
+ const all=data.orders
+ if(id){
+  const one=all.find(o=>o.id===id)||found?.id===id&&found.order
+  if(!one&&found?.id!==id)seek(id)
+  return [['title',id,()=>title('Order '+short(id),h('a',{href:'#orders'},'All orders'))],
+   one?['o:'+id,one,()=>order(one)]:found.error?['lost',found.error,()=>h('p',{class:'wide'},found.error+' ',act('Try again',()=>seek(id)))]
+   :none('one','order' in found?'This order isn’t here. The customer may not have paid for it, so the shop never saw it.':'Looking for this order')]
+ }
+ const mine=all.filter(o=>!pick.shop||o.shop===pick.shop), rows=mine.filter(o=>!pick.state||o.status===pick.state)
+ const many=s=>mine.filter(o=>o.status===s).length, urgent=rows.filter(flag).sort((a,b)=>!a.problem-!b.problem), calm=rows.filter(o=>!flag(o))
+ const group=(key,text,list)=>list.length?[head(key,text),...list.map(o=>['o:'+o.id,[o,shopName(o.shop)],()=>order(o)])]:[]
+ const over=mine.filter(ended).reduce((n,o)=>(n[o.shop]=(n[o.shop]||0)+1,n),{})
+ return [['title',[pick.shop,shops().map(s=>s.name)],()=>title('Orders',role.admin&&chooser(pick.shop,[['','All shops'],...shops().map(s=>[s.id,s.name])],v=>{pick.shop=v;paint()},'Shop'))],
+  ['states',[pick.state,Object.keys(states).map(many)],()=>chips('Show',[['','All'],...Object.entries(states).map(([s,t])=>[s,t+(['Completed','Cancelled'].includes(s)||!many(s)?'':' '+many(s))])],pick.state,v=>pick.state=v)],
+  ...group('urgent','Needs help',urgent),
+  ...group('new','Waiting for an answer',calm.filter(o=>o.status==='Received').sort((a,b)=>(a.until||0)-(b.until||0))),
+  ...group('live','Under way',calm.filter(o=>!ended(o)&&o.status!=='Received')),
+  ...group('over','Ended',calm.filter(ended).sort((a,b)=>b.created<a.created?-1:1)),
+  !rows.length&&none('orders',pick.state?'No orders here':'No orders yet'),
+  Object.values(over).some(n=>n>=past)&&(!pick.state||ended({status:pick.state}))&&['more',past,()=>h('div',{class:'wide'},act('Show older orders',()=>{past+=20;return refresh()}))]]
+}
+function chooser(on,all,set,label){
+ const s=h('select',{'aria-label':label},all.map(([v,t])=>h('option',{value:v},t)))
+ s.value=on;s.onchange=()=>set(s.value)
+ return s
+}
+
+// Payments
+function payments(){
+ const all=data.payments, hand=all.filter(p=>p.byhand&&p.due>0), bank=p=>banks[p.gateway]||p.gateway
+ return [['title','',()=>title('Payments')],
+  hand.length&&head('hand','Refund by hand'),
+  ...hand.map(p=>['hand:'+p.id,p,()=>h('article',{class:'card alarm',tabIndex:-1},
+   h('p',{class:'flag'},'Give back '+rm(p.due)+' yourself'),
+   h('p',{},bank(p)+' didn’t take this refund. Sign in there, find the payment below and refund '+rm(p.due)+'. Then mark it here.'),
+   h('ul',{},h('li',{},'Payment ',h('span',{class:'ref'},p.ref)),h('li',{},'Order ',link(p.order)),h('li',{},ways[p.method]+' · '+rm(p.sen)+' · '+when(p.at))),
+   h('div',{class:'row acts'},act('Mark as refunded',()=>repaid(p.id),'main')))]),
+  !all.length?none('payments','Nobody has paid online yet'):['all',all,()=>table('All payments',['When','Order','Paid with','Amount','State','Refunds',''],all.map(p=>{
+   const rest=p.sen-p.due-p.refunded, paid=p.state==='paid'
+   return {key:'p:'+p.id,cells:[when(p.at),link(p.order),h('span',{},ways[p.method]||p.method,h('small',{},bank(p))),h('strong',{class:'num'},rm(p.sen)),
+    badge({open:'Waiting',paid:'Paid',failed:'Not paid'}[p.state]||p.state,paid?'good':''),
+    [p.due>0&&h('div',{},rm(p.due)+(p.byhand?' to do by hand':' on its way')),p.refunded>0&&h('div',{},rm(p.refunded)+' refunded')],
+    paid&&rest>0&&act('Refund',()=>refund(p,rest))]}
+  }))],
+  all.length>=200&&none('most','These are the newest 200 payments.')]
+}
+/** Marking clears everything that is owed, so the amount is read again before the question and before the answer. */
+async function repaid(id){
+ const now=async()=>(await api('payments')).find(p=>p.id===id&&p.byhand&&p.due>0), p=await now()
+ if(!p)return done('This refund was already marked')()
+ const bank=banks[p.gateway]||p.gateway
+ sheet('Did '+rm(p.due)+' go back?',h('p',{},'Only mark this after '+bank+' shows the refund of '+rm(p.due)+'. The customer then sees it as refunded.'),'Yes, '+rm(p.due)+' is refunded',async()=>{
+  const due=(await now())?.due
+  if(due!==p.due)throw Error(due?'It is now '+rm(due)+'. Go back and check it again.':'Someone already marked this refund. Go back.')
+  await api('repaid',{payment:id})
+  return done(rm(p.due)+' marked as refunded')
+ })
+}
+const slow=method=>method==='fpx'?' With FPX it can take 14 days or longer to arrive.':''
+function refund(p,rest){
+ const field=h('input',{inputMode:'decimal',value:(rest/100).toFixed(2),required:true}), via=(banks[p.gateway]||p.gateway)+', '+(ways[p.method]||p.method)
+ const going=data.orders?.some(o=>o.id===p.order&&!ended(o))
+ sheet('Refund '+short(p.order),[h('p',{},'The customer paid '+rm(p.sen)+'. You can give back up to '+rm(rest)+'.'),
+  going&&h('p',{},'This order is still going, and a refund doesn’t stop it. To stop it, cancel the order.'),h('label',{},'Amount in RM',field)].filter(Boolean),'Continue',async()=>{
+   const n=sen(field.value)
+   if(!n||n>rest)throw Error('Enter an amount from RM 0.01 to '+rm(rest))
+   return ()=>sheet('Refund '+rm(n)+'?',h('p',{},rm(n)+(n===rest&&!p.refunded&&!p.due?', the whole payment,':'')+' goes back to the customer through '+via+'.'+slow(p.method)+' You can’t undo this.'),
+    'Refund '+rm(n),()=>api('refund',{payment:p.id,sen:n}).then(()=>done(rm(n)+' is on its way back')),{red:true})
+  })
+}
+
+// Statements
+const owes=w=>w.due>0?'Foodify pays '+rm(w.due):w.due<0?'Owes Foodify '+rm(-w.due):'Nothing owed'
+const total=(all,k)=>all.reduce((n,w)=>n+w[k],0)
+function settle(){
+ const rows=data.settle.filter(w=>pick.owed==='All'||w.settled===(pick.owed==='Settled')), weeks=[...new Set(rows.map(w=>w.week))].sort().reverse()
+ const open=data.settle.filter(w=>!w.settled), out=open.filter(w=>w.due>0), back=open.filter(w=>w.due<0)
+ const sum=(text,all)=>h('div',{class:'card'},h('p',{class:'muted'},text),h('div',{class:'sum num'},rm(Math.abs(total(all,'due')))),h('small',{},all.length===1?'1 statement':all.length+' statements'))
+ return [['title',rows,()=>title('Statements',rows.length&&act('Download CSV',()=>csv(rows)))],
+  ['out',out,()=>sum('Foodify still has to pay',out)],['back',back,()=>sum('Shops and riders still owe Foodify',back)],
+  ['owed',pick.owed,()=>chips('Show',['To settle','Settled','All'].map(t=>[t,t]),pick.owed,v=>pick.owed=v)],
+  !rows.length&&none('settle',pick.owed==='To settle'&&data.settle.length?'Everything is settled':'No finished weeks with orders here'),
+  ...weeks.map(week=>{
+   const all=rows.filter(w=>w.week===week), name=day(week)+' to '+day(week,6), net=total(all,'due')
+   return ['w:'+week,all,()=>table(name,['Who','Orders','Food','Commission','Delivery','Rider pay','Cash they hold','Result',''],all.map(w=>({key:'w:'+w.who+week,cells:[
+    h('span',{},h('strong',{},w.name),h('small',{},w.kind==='shop'?'Shop':'Rider')),w.orders,...['food','commission','fee','pay','cash'].map(k=>w[k]?h('span',{class:'num'},rm(w[k])):'–'),
+    h('strong',{class:'num'},owes(w)),w.settled?badge('Settled','good'):act('Mark as paid',()=>pay(w,name))]})),
+    ['Total',total(all,'orders'),...['food','commission','fee','pay','cash'].map(k=>total(all,k)?rm(total(all,k)):'–'),(net<0?'Net owed to Foodify ':'Net to pay ')+rm(Math.abs(net)),''])]
+  })]
+}
+function pay(w,name){
+ sheet(w.due<0?'Did '+w.name+' pay '+rm(-w.due)+'?':w.due?'Did you pay '+w.name+' '+rm(w.due)+'?':'Settle this week for '+w.name+'?',
+  [h('p',{},'Week of '+name+'. '+(w.due<0?w.name+' owes this to Foodify.':w.due?'Foodify owes this to '+w.name+'.':'Nothing is owed.')),h('p',{},'Only mark it after the money has arrived. No money moves from here, and you can’t undo this.')],
+  w.due?'Yes, '+rm(Math.abs(w.due))+' is paid':'Mark as settled',()=>api('settle',{who:w.who,week:w.week}).then(()=>done(w.name+' is settled for this week')))
+}
+/** A name that starts like a formula would run in a spreadsheet, so it gets an apostrophe in front. */
+const cell=v=>'"'+(typeof v==='string'&&/^\s*[=+\-@＝＋－＠|%]|^[\t\r\n]/.test(v)?"'":'')+String(v).replaceAll('"','""')+'"'
+console.assert(cell('=1+"a"')==='"\'=1+""a"""'&&cell(-1.5)==='"-1.5"'&&sen('12.50')===1250&&!sen('1.234')&&!sen('-1'),'Check cell() and sen()')
+function csv(rows){
+ const money=['food','commission','fee','pay','cash','due']
+ const text=[['Week from','Week to','Name','Kind','Orders','Food RM','Commission RM','Delivery RM','Rider pay RM','Cash they hold RM','Foodify pays RM (below zero: they owe Foodify)','Settled'],
+  ...rows.map(w=>[w.week,new Date(Date.parse(w.week)+6*864e5).toISOString().slice(0,10),w.name,w.kind==='shop'?'Shop':'Rider',w.orders,...money.map(k=>w[k]/100),w.settled?'Yes':'No'])].map(r=>r.map(cell).join(',')).join('\r\n')
+ const url=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'}))
+ h('a',{href:url,download:'foodify-statements.csv'}).click()
+ setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
+// Riders
+const lacks=r=>r.missing.map(d=>papers[d]+' ('+({waiting:'waiting for a check',refused:'refused',ok:'expired'}[r.papers?.[d]?.state]||'not sent')+')').join(', ')
+const checks=()=>(data.riders||[]).flatMap(r=>Object.entries(r.papers||{}).filter(([,p])=>p.state==='waiting').map(([doc,p])=>({r,doc,p})))
+function riders(){
+ const all=data.riders, todo=checks(), busy=new Set((data.orders||[]).filter(o=>!ended(o)).map(o=>o.rider))
+ return [['title','',()=>title('Riders and walkers',act('Add a rider or walker',hire,'main'))],
+  todo.length&&head('check','Documents to check'),
+  ...todo.map(({r,doc,p})=>['d:'+r.id+doc,[r.name,p],()=>h('article',{class:'card',tabIndex:-1},h('h3',{},papers[doc]||doc),h('p',{},r.name+' · '+kinds[r.kind],p.until&&h('br'),p.until&&'Expires '+day(p.until)),
+   h('div',{class:'row acts'},act('Check the photo',()=>check(r,doc,p))))]),
+  head('all','Everyone'),
+  !all.length&&none('riders','Nobody added yet'),
+  ...all.map(r=>{
+   const state=busy.has(r.id)?['On a delivery','good']:r.missing.length?['Can’t take orders','bad']:r.online?['Online','good']:['Offline']
+   return ['r:'+r.id,[r.name,r.kind,r.phone,state,lacks(r)],()=>h('article',{class:'card',tabIndex:-1},h('div',{class:'row apart'},h('h3',{},r.name),badge(...state)),
+    h('p',{},kinds[r.kind]+' · ',r.phone?dial(r.phone):'No phone yet'),h('p',{class:'muted'},r.missing.length?'Missing: '+lacks(r):'All documents approved'))]
+  })]
+}
+async function check(r,doc,p){
+ const path='paper/'+r.id+'/'+doc, {photo}=await api(path)
+ const answer=ok=>async()=>{
+  if((await api(path)).photo!==photo)throw Error('They sent a new photo. Go back and check that one.')
+  await api('papers',{rider:r.id,doc,ok})
+  return done(papers[doc]+' of '+r.name+(ok?' approved':' refused'))
+ }
+ const no=act('Refuse',async()=>{const then=await answer(false)();d.end();then()},'red')
+ const d=sheet(papers[doc]+' of '+r.name,[h('img',{src:jpeg(photo),alt:papers[doc]+' of '+r.name}),p.until&&h('p',{},'They say it expires on ',h('strong',{},day(p.until)),'. Check it against the photo.')].filter(Boolean),'Approve',answer(true))
+ d.querySelector('.acts').append(no)
+}
+function hire(){
+ const name=h('input',{required:true,maxLength:60}), way=Object.entries({rider:'Rides a motorcycle',walker:'Walks'}).map(([v,t],i)=>h('label',{class:'pick'},h('input',{type:'radio',name:'kind',value:v,checked:!i}),t))
+ const d=sheet('Add a rider or walker',[h('label',{},'Name',name),h('div',{role:'radiogroup','aria-label':'How they deliver'},way)],'Make a key',async()=>{
+  if(!name.value.trim())throw Error('Enter a name')
+  const kind=d.querySelector(':checked').value, {token}=await api('rider',{name:name.value.trim(),kind})
+  return ()=>{once('Key for '+name.value.trim(),token);refresh()}
+ })
+}
+
+// Problems
+const rank=['accident','breakdown','unreachable']
+/** Still going wrong. Someone in an accident may need help after the order has moved on, so that stays for a day. */
+const urgent=x=>rank.includes(x.kind)&&(data.orders?.some(o=>o.id===x.order&&!ended(o))||x.kind==='accident'&&Date.now()/1000-x.at<86400)
+function reports(){
+ const all=data.reports, now=all.filter(urgent).sort((a,b)=>rank.indexOf(a.kind)-rank.indexOf(b.kind)||b.at-a.at)
+ const one=x=>{
+  const o=data.orders?.find(o=>o.id===x.order), r=data.riders?.find(r=>r.id===x.rider), hot=urgent(x)
+  return ['x:'+[x.order,x.at,x.by,x.kind],[x,hot,o?.status,o?.phone,r?.name,r?.phone,shopName(x.shop)],()=>h('article',{class:'card'+(hot?' alarm':''),tabIndex:-1},
+   h('h3',{class:hot?'flag':''},kindsOf[x.kind]||names[x.by]+' about the '+names[x.about].toLowerCase()),
+   x.text&&h('p',{},'“'+x.text+'”'),
+   h('ul',{},r&&h('li',{},kinds[r.kind]+': '+r.name,r.phone&&' · ',r.phone&&dial(r.phone)),o?.phone&&h('li',{},'Customer: '+o.name+' · ',dial(o.phone)),
+    h('li',{},shopName(x.shop)+(o?' · '+(states[o.status]||o.status):''))),
+   h('small',{},when(x.at)),
+   h('div',{class:'row acts'},h('a',{class:'button',href:'#orders/'+x.order},'Open order '+short(x.order)),act('Read the chat',()=>chat({id:x.order}))))]
+ }
+ return [['title','',()=>title('Problems and reports')],
+  now.length&&head('now','Needs help now'),...now.map(one),
+  head('old',now.length?'Earlier':'Reports'),
+  all.length===now.length&&none('reports',now.length?'Nothing else':'No reports'),...all.filter(x=>!urgent(x)).map(one)]
+}
+
+// Shops
+const week=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+function menu(id){
+ const all=shops(), s=all.find(s=>s.id===(role.shop||id))||all[0], post=(body,said)=>api('menu',{shop:s.id,...body}).then(done(said)), say=c=>c.number+', valid until '+day(c.until)
+ const claims=s=>s.claim&&!s.claim.refused, asked=role.admin&&data.applies||[]
+ const sections=[...new Set(s.items.map(i=>i.section||''))].sort((a,b)=>!a-!b)
+ return [['title',[s.id,all.map(x=>[x.name,claims(x)])],()=>title(role.admin?'Shops':s.name,role.admin&&chooser(s.id,all.map(x=>[x.id,x.name+(claims(x)?' (halal certificate to check)':'')]),v=>location.hash='shops/'+v,'Shop'))],
+  role.admin&&failed.applies&&none('applies','Couldn’t load who asked to join. '+failed.applies),
+  role.admin&&all.some(claims)&&['claims',all.filter(claims).map(x=>x.name),()=>h('p',{class:'wide row'},'Halal certificate to check:',all.filter(claims).map(x=>h('a',{href:'#shops/'+x.id},x.name)))],
+  asked.length&&['asked',asked,()=>h('details',{class:'card wide'},h('summary',{},'Asked to join ('+asked.length+')'),h('ul',{style:'gap:16px'},asked.map(a=>h('li',{},h('strong',{},a.shop),' · '+a.area,h('div',{},a.name+' · ',dial(a.phone)),h('small',{},'Asked on '+when(a.at)+'. Call them back.')))))],
+  ['open:'+s.id,[s.closed,s.shut,s.hours,s.phone],()=>h('section',{class:'card'},h('div',{class:'row apart'},h('h2',{},'Open or closed'),s.closed?badge('Paused','bad'):s.shut?badge('Closed by its hours'):badge('Open','good')),
+   h('p',{},s.closed?'Customers can’t order until you open it again.':s.shut?s.shut+'.':'Customers can order now.'),
+   s.hours?h('ul',{},week.map((d,n)=>h('li',{class:'row apart num'},h('span',{},d),h('span',{},!s.hours[n]?'Closed':s.hours[n][0]===s.hours[n][1]?'All day':s.hours[n].join(' to '))))):h('p',{class:'muted'},'No opening hours set, so it is always open.'),
+   h('small',{},s.area,s.phone&&' · ',s.phone&&dial(s.phone)),
+   h('div',{class:'row acts'},act(s.closed?'Open restaurant':'Pause orders',()=>post({closed:!s.closed},s.closed?s.name+' is open':s.name+' is paused'))))],
+  ['halal:'+s.id,[s.halal,s.claim],()=>h('section',{class:'card'},h('div',{class:'row apart'},h('h2',{},'Halal certificate'),claims(s)?badge('To check','new'):s.halal?badge('Approved','good'):badge('None')),
+   h('p',{},s.halal?'Approved: '+say(s.halal):'None approved. Customers don’t see this restaurant as halal.'),
+   s.claim&&h('p',{},(s.claim.refused?'Not confirmed: ':'Waiting for a check: ')+say(s.claim)),
+   s.claim&&role.admin&&h('p',{},h('a',{href:'https://www.halal.gov.my/',target:'_blank',rel:'noreferrer'},'Look it up on the official halal portal'),h('br'),h('small',{},'Match the restaurant’s name, address, number and expiry date.')),
+   h('div',{class:'row acts'},...s.claim&&role.admin?[act('Approve',()=>sheet('Show '+s.name+' as halal certified?',h('p',{},'Customers see it as halal, with '+say(s.claim)+'.'),'Approve',()=>answer(true)),'main'),
+     !s.claim.refused&&act('Can’t confirm it',()=>answer(false).then(f=>f()))]:[],
+    (s.halal||s.claim)&&act('Remove certificate',()=>sheet('Remove the halal certificate from '+s.name+'?',h('p',{},'Customers stop seeing it as halal at once.'),'Remove certificate',()=>api('menu',{shop:s.id,halal:null}).then(()=>done('Certificate removed')),{red:true}),'red')))],
+  role.admin&&['key:'+s.id,'',()=>h('section',{class:'card'},h('h2',{},'Seller key'),h('p',{},'The shop signs in to Foodify Shop and this desk with one key. A new key replaces the old one.'),
+   h('div',{class:'row acts'},act('Issue new seller key',()=>sheet('Replace the seller key of '+s.name+'?',h('p',{},'The shop is signed out until it enters the new key.'),'Replace key',async()=>{
+    const {token}=await api('assign',{shop:s.id});return ()=>once('Seller key for '+s.name,token)},{red:true}))))],
+  ['menu:'+s.id,'',()=>h('h2',{class:'wide'},'Menu')],
+  !s.items.length&&none('dishes','No dishes on the menu yet'),
+  ...sections.flatMap(name=>[(name||sections.length>1)&&['s:'+s.id+name,name,()=>h('h3',{class:'wide'},name||'No section')],
+   ...s.items.filter(i=>(i.section||'')===name).map(i=>['i:'+s.id+i.id,i,()=>dish(s,i)])])]
+ function answer(ok){return api('menu',{shop:s.id,check:{number:s.claim.number,until:s.claim.until},ok}).then(()=>done(ok?'Certificate approved':'Marked as not confirmed'))}
+}
+function dish(s,i){
+ const price=h('input',{inputMode:'decimal',style:'width:96px'}), part=h('input',{maxLength:30,style:'width:100%'})
+ // The default is what the server has, so we can tell what was changed here.
+ price.defaultValue=(i.price/100).toFixed(2);part.defaultValue=i.section||''
+ const save=act('Save',async()=>{
+  const body={shop:s.id,item:i.id}, n=sen(price.value)
+  if(!n||n>100000)throw Error('Enter a price from RM 0.01 to RM 1,000')
+  if(n!==i.price)body.price=n
+  if(part.value.trim()!==(i.section||''))body.section=part.value
+  if(!('price' in body||'section' in body))throw Error('Nothing has changed')
+  await api('menu',body)
+  for(const f of [price,part])f.defaultValue=f.value
+  await done(i.name+' saved')()
+ })
+ for(const f of [price,part])f.onkeydown=e=>{if(e.key==='Enter')save.click()}
+ return h('article',{class:'card',tabIndex:-1},h('div',{class:'row apart'},h('h4',{style:'margin:0;font-weight:600'},i.name),i.sold?badge('Sold out','bad'):badge('On sale','good')),i.veg&&h('small',{},'Vegetarian'),
+  h('div',{class:'row end',style:'flex-wrap:nowrap'},h('label',{},'Price in RM',price),h('label',{style:'flex:1;min-width:0'},'Section',part)),
+  h('div',{class:'row acts'},save,act(i.sold?'Restock':'Mark sold out',async()=>{await api('menu',{shop:s.id,item:i.id,sold:!i.sold});await done(i.name+(i.sold?' is back on sale':' is sold out'))()})))
+}
+
+// The desk
+const views={
+ orders:{name:'Orders',needs:['menu'],draw:orders,count:()=>[(data.orders||[]).filter(o=>o.status==='Received'||flag(o)).length,'waiting']},
+ payments:{name:'Payments',needs:['payments'],draw:payments,count:()=>[(data.payments||[]).filter(p=>p.byhand&&p.due>0).length,'by hand']},
+ statements:{name:'Statements',needs:['settle'],draw:settle},
+ riders:{name:'Riders',needs:['riders'],draw:riders,count:()=>[checks().length,'to check']},
+ problems:{name:'Problems',needs:['reports','riders','menu'],draw:reports,count:()=>[(data.reports||[]).filter(urgent).length,'urgent']},
+ shops:{name:'Shops',needs:['menu'],also:['applies'],draw:menu,count:()=>[role.admin?shops().filter(s=>s.claim&&!s.claim.refused).length:0,'to check']}}
+const at=()=>{const [name,id]=location.hash.slice(1).split('/');return [views[name]&&(role.admin||['orders','shops'].includes(name))?name:'orders',id]}
+function paint(){
+ const [name,id]=at(), view=views[name], needs=['orders',...view.needs], broken=needs.find(n=>!data[n]&&failed[n])
+ let sum=0
+ for(const a of $('#nav').querySelectorAll('a')){
+  const [n,word]=views[a.dataset.view].count?.()||[0]
+  a.dataset.view===name?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')
+  a.querySelector('.count').textContent=n?n+' '+word:'';a.querySelector('.count').hidden=!n;sum+=n
+ }
+ $('#all').textContent=sum?sum+' to do':'';$('#all').className=sum?'count':''
+ document.title=view.name+' • Foodify desk'
+ if(needs.every(n=>data[n]))show(view.draw(id))
+ else show([['title',view.name,()=>title(view.name)],broken?['broken',failed[broken],()=>h('div',{class:'wide'},h('p',{class:'why',role:'alert'},failed[broken]),act('Try again',refresh))]:none('wait','Loading')])
+}
+async function load(...wanted){
+ await Promise.all([...new Set(wanted)].map(async n=>{
+  try{data[n]=await api(paths[n]);delete failed[n]}catch(e){failed[n]=e.message}
+ }))
+}
+async function live(seen){
+ const n=past, all=await api('orders/'+n,undefined,seen)
+ // Older orders were asked for while this one waited.
+ if(n===past)data.orders=all
+}
+const needs=()=>{const v=views[at()[0]];return [...v.needs,...role.admin?v.also||[]:[]]}
+async function refresh(){
+ await Promise.all([live().then(()=>delete failed.orders,e=>failed.orders=e.message),load(...needs())])
+ paint()
 }
 async function watch(){
- for(let down=false;;){
- try{await orders(tag);if(down)await refresh();down=false}
- catch(e){error(e);down=true}
- await new Promise(done=>setTimeout(done,down?5000:300))
+ for(let down=false,last=0;;){
+  try{
+   await live(down?'':tag)
+   if(down||Date.now()-last>1e4){
+    last=Date.now()
+    // A replaced key still gets an answer from /orders, an empty one.
+    await api('staff')
+    await load('menu',...role.admin?['payments','riders','reports']:[],...needs())
+   }
+   down=false;delete failed.orders;paint()
+   await talk?.().catch(()=>{})
+  }catch(e){
+   if(['Invalid staff key','Access denied'].includes(e.message)){sessionStorage.said='This key was replaced. Sign in with the new one.';return location.reload()}
+   down=true
+  }
+  const text=down?'Can’t reach the server. What you see may be out of date. Trying again.':''
+  if($('#down').textContent!==text)$('#down').textContent=text
+  await new Promise(done=>setTimeout(done,down?5000:300))
  }
 }
-async function orders(seen){
- const all=await api('orders/'+past,undefined,seen),box=$('section');box.replaceChildren();el(box,'h2','Orders · Cash')
- const rows=all.filter(o=>o.shop===picker.value)
- if(!rows.length)el(box,'article','No orders yet')
- for(const o of rows){
- const card=el(box,'article')
- el(card,'b',o.status+' · RM '+(o.total/100).toFixed(2))
- if(o.commission&&o.status!=='Cancelled')el(card,'div','Commission RM '+(o.commission/100).toFixed(2))
- el(card,'small','#'+o.id.slice(0,8)+' · '+new Date(o.created).toLocaleString())
- for(const l of o.lines||[{qty:'',name:o.summary,chosen:[]}])el(card,'p',(l.qty&&l.qty+' × ')+l.name+l.chosen.map(c=>' + '+c).join('')+(l.note?' — “'+l.note+'”':''));el(card,'div',o.name+(o.phone?' · '+o.phone:''))
- el(card,'div',o.pickup?'Pickup':o.address?'Deliver to '+o.address:'Delivery')
- if(o.note)el(card,'p',o.note)
- if(o.rating)el(card,'p',o.rating+' / 5 stars')
- const next={Received:'Preparing',Preparing:'Ready',Ready:o.pickup?'Completed':'On the way','On the way':'Completed'}[o.status]
- if(o.rider){
- el(card,'p','Rider: '+o.riderName+' · Pickup code '+o.code)
- if(role.admin&&o.status!=='Completed')act(card,'Remove rider',()=>api('release',{id:o.id}))
- }
- if(next&&!(o.rider&&['On the way','Completed'].includes(next)))act(card,'Mark '+next,()=>api('update',{id:o.id,status:next}))
- if(o.status==='Received')act(card,'Decline',()=>confirm('Decline this order?')&&api('update',{id:o.id,status:'Cancelled'}))
- }
- if(rows.filter(o=>['Completed','Cancelled'].includes(o.status)).length>=past)act(box,'Show older orders',()=>{past+=20})
+onhashchange=async()=>{
+ if(!role)return
+ document.querySelectorAll('dialog').forEach(d=>d.end())
+ $('#nav').matches(':popover-open')&&$('#nav').hidePopover()
+ main.replaceChildren();paint();scrollTo(0,0);$('h1').focus({preventScroll:true})
+ await load(...needs());paint()
 }
-async function refresh(){
+setInterval(()=>{for(const t of document.querySelectorAll('[data-until]')){t.textContent=left(t.dataset.until);t.classList.toggle('why',t.dataset.until-Date.now()/1000<180)}},1000)
+if(sessionStorage.said){$('#wrong').textContent=sessionStorage.said;sessionStorage.removeItem('said')}
+$('#enter form').onsubmit=async e=>{
+ e.preventDefault()
+ const button=$('#enter button')
+ if(button.ariaBusy==='true')return
+ $('#wrong').textContent='';button.ariaBusy='true'
  try{
- error({message:''});await orders()
- const all=await api('menu'),s=all.find(s=>s.id===picker.value),box=$('aside')
- for(const o of picker.options){const c=all.find(s=>s.id===o.value);o.textContent=c.name+(role.admin&&c.claim&&!c.claim.refused?' • halal certificate to check':'')}
- box.replaceChildren();el(box,'h2','Menu · '+s.area)
- act(box,s.closed?'Open restaurant':'Pause orders',()=>api('menu',{shop:s.id,closed:!s.closed}))
- if(s.hours)el(box,'p',s.shut?'Closed by its hours. '+s.shut+'.':'Open by its hours.')
- const cert=el(box,'article'),say=c=>c.number+', valid until '+c.until;el(cert,'h3','Halal certificate')
- el(cert,'p',s.halal?'Approved: '+say(s.halal):'None approved. Customers don’t see this restaurant as halal.')
- if(s.claim){
- el(cert,'p',(s.claim.refused?'Not confirmed: ':'Waiting for a check: ')+say(s.claim))
- if(role.admin){
- const link=el(cert,'a','Look it up on the official halal portal');link.href='https://www.halal.gov.my/';link.target='_blank';link.rel='noreferrer'
- el(cert,'small','Match the restaurant’s name, address, number and expiry date.')
- const answer=ok=>api('menu',{shop:s.id,check:{number:s.claim.number,until:s.claim.until},ok})
- act(cert,'Approve',async()=>{if(confirm('Show '+s.name+' as halal certified?'))await answer(true)})
- if(!s.claim.refused)act(cert,'Can’t confirm it',()=>answer(false))
+  token=$('#enter input').value.trim()
+  if(!/^[\w-]{32,128}$/.test(token))throw Error('Access denied')
+  role=await api('staff')
+  $('#nav').append(h('div',{class:'word'},'Foodify'),...Object.entries(views).filter(([v])=>role.admin||['orders','shops'].includes(v)).map(([v,{name}])=>
+    h('a',{href:'#'+v,'data-view':v},v==='shops'&&!role.admin?'Shop':name,' ',h('span',{class:'count',hidden:true}))),
+   h('hr'),act('Refresh',async()=>{await refresh();say('Up to date')}),act('Sign out',()=>location.reload()))
+  $('#enter').remove();$('#desk').hidden=false
+  paint();$('h1').focus()
+  await refresh();watch()
+ }catch(e){
+  role=null
+  $('#wrong').textContent=e.lost?e.message:'This key doesn’t work. Check it, or ask for a new one.'
  }
- }
- if(s.halal||s.claim)act(cert,'Remove certificate',async()=>{if(confirm('Remove the halal certificate from '+s.name+'?'))await api('menu',{shop:s.id,halal:null})})
- for(const i of s.items){
- const card=el(box,'article');el(card,'h3',i.name+(i.veg?' · Vegetarian':''));el(card,'span','RM ')
- const field=el(card,'input');field.type='number';field.step='.01';field.value=(i.price/100).toFixed(2)
- const save=sold=>api('menu',{shop:s.id,item:i.id,price:Math.round(field.value*100),sold})
- act(card,'Save price',()=>save(!!i.sold));act(card,i.sold?'Restock':'Mark sold out',()=>save(!i.sold))
- }
- }catch(e){error(e)}
+ button.ariaBusy=null
 }
 </script>
+</content>
+</invoke>

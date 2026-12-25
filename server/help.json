@@ -1,0 +1,43 @@
+{
+  "contact": {"phone": "", "email": ""},
+  "customer": [
+    {"title": "My order is late", "text": "Open the order to see where it is. You can call or message the shop or the rider from there. If something is wrong, choose Report a problem."},
+    {"title": "I want to cancel", "text": "You can cancel until the shop accepts your order. After that, call the shop from the order page. If you paid online, the money goes back the way you paid."},
+    {"title": "When will my refund arrive?", "text": "We send it as soon as an order is cancelled. Cards and wallets usually take a few working days to show it. Online banking (FPX) can take 14 days or longer. The order page says when we have sent it."},
+    {"title": "Something is missing or wrong", "text": "Open the order, choose Report a problem and say what happened. We read every report and can refund part or all of an order you paid online."},
+    {"title": "The rider can’t find my door", "text": "Riders go to the pin you placed on the map. Move it from your bag or your profile before your next order, and add your unit number to the address."},
+    {"title": "Is the food halal?", "text": "Shops marked Halal certified sent us a certificate that we checked. We hide the mark when the certificate runs out. Ask the shop if you are not sure."}
+  ],
+  "shop": [
+    {"title": "A new order came in", "text": "Accept it and choose how long it takes, or decline it with a reason. After 10 minutes without an answer it closes by itself and the customer is told."},
+    {"title": "No rider has taken the order", "text": "After 5 minutes we tell you on the ticket. You can bring the food yourself and keep the delivery fee, or wait for a rider."},
+    {"title": "How we work out your payout", "text": "Your payout is the food at your menu prices, less 15% commission. Cash you took from customers yourself is taken off, because you already have it."},
+    {"title": "I need to close early", "text": "Pause new orders from the Shop tab. Orders you already accepted stay on the board."},
+    {"title": "A dish has run out", "text": "Open it from the Menu tab and turn off Available. Customers see it as sold out straight away."}
+  ],
+  "rider": [
+    {"title": "How my pay works", "text": "Each offer shows your pay before you accept. It is a base amount plus more for each further kilometre. It never changes after you accept."},
+    {"title": "What happens to the cash I collect", "text": "It is taken off what we owe you for the week. If you collected more than you earned, you pay us the difference."},
+    {"title": "The shop is closed", "text": "Open Problem on the delivery and choose The shop is closed. The delivery goes to someone else and nothing counts against you."},
+    {"title": "The customer doesn’t answer", "text": "Call and message them, then wait 10 minutes at the pin. If they still don’t answer, open Problem and choose I can’t reach the customer. We will tell you what to do with the food."},
+    {"title": "I had an accident", "text": "Look after yourself first. Call 999 in an emergency. When you are safe, open Problem and choose I had an accident."},
+    {"title": "My documents", "text": "We check them before you can go online. We ask for a new one when a document runs out."}
+  ],
+  "privacy": [
+    {"title": "What we collect", "text": "Customers: your name, phone number, delivery address, the pin you place on the map, your orders and your messages about them. Shops: contact details, opening hours, menu and halal certificate. Riders: name, phone number, photo, identity card, licence, road tax and insurance, and your location while you are online."},
+    {"title": "Why we collect it", "text": "To take, cook and deliver orders, to pay shops and riders, to answer reports, and to keep riders’ documents valid. We do not sell it and we do not use it for advertising."},
+    {"title": "Who sees it", "text": "The shop sees your name, phone number, address and note while your order is active. The rider who accepts sees them until the food is delivered. Shops and customers see the rider’s name, and their location only during a delivery."},
+    {"title": "Payments", "text": "You pay on the page of a payment provider. Card and bank details go straight to them. We only learn whether you paid."},
+    {"title": "Maps and addresses", "text": "Map pictures come from OpenFreeMap, which sees which area the app shows. Your phone’s own address lookup finds the address you type."},
+    {"title": "How long we keep it", "text": "We delete contact details, messages and delivery photos 30 days after an order. We keep what was ordered and paid, without your name. We keep a rider’s documents until they leave."},
+    {"title": "Your choices", "text": "You can see and change your details in the app. Delete my account removes who you are from everything we keep. You can also ask us for a copy."}
+  ],
+  "terms": [
+    {"title": "Ordering", "text": "Shops cook the food and set their own menus and prices. Foodify passes on your order and arranges the delivery."},
+    {"title": "Prices and payment", "text": "You see the food, delivery fee, discount and total before you order. You pay online or in cash when you get the food."},
+    {"title": "Cancelling", "text": "You can cancel for free until the shop accepts. We cancel for you if the shop doesn’t answer in 10 minutes. Anything you paid online for a cancelled order is refunded in full."},
+    {"title": "At the door", "text": "Be ready to meet the rider at the pin you placed. If nobody can reach you after 10 minutes, the order may be cancelled without a refund."},
+    {"title": "Allergies", "text": "Tell the shop about allergies before you order. Kitchens handle many ingredients, and we can’t promise that a dish is free of any of them."},
+    {"title": "Behaviour", "text": "Treat each other with respect. We can close the account of anyone who threatens, cheats or harasses someone."}
+  ]
+}
