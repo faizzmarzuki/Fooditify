@@ -13,8 +13,12 @@ from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
 
+# The start of a JPEG of 16 by 16 pixels.
+JPEG = b'\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10'
+
+
 class Orders(unittest.TestCase):
-    jpeg = base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()
+    jpeg = base64.b64encode(JPEG + bytes(50)).decode()
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -175,7 +179,7 @@ class Orders(unittest.TestCase):
         def photos():
             with closing(sqlite3.connect(api.DB)) as db:
                 return [r[0] for r in db.execute('SELECT id FROM photos')]
-        jpeg = base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()
+        jpeg = base64.b64encode(JPEG + bytes(50)).decode()
         dish = dict(id=str(uuid.uuid4()), name=' Nasi  lemak, large ', detail='', price=1250, photo=jpeg)
         for user in (self.user, self.other):
             with self.assertRaises(ValueError):
@@ -184,7 +188,7 @@ class Orders(unittest.TestCase):
             self.call('menu', dict(shop='pizza', add=dish), self.seller)
         for bad in (dict(name=' '), dict(name='x' * 61), dict(name='sea salt FRIES'), dict(price=0), dict(id='../desk'),
                     dict(photo=''), dict(photo=base64.b64encode(b'<script>').decode()),
-                    dict(photo=base64.b64encode(b'\xff\xd8\xff' + bytes(500000)).decode())):
+                    dict(photo=base64.b64encode(JPEG + bytes(500000)).decode())):
             with self.assertRaises(ValueError):
                 self.call('menu', dict(shop='burger', add=dict(dish, **bad)), self.seller)
         self.assertEqual((len(items()), photos()), (2, []))
@@ -215,7 +219,7 @@ class Orders(unittest.TestCase):
         def photos():
             with closing(sqlite3.connect(api.DB)) as db:
                 return db.execute('SELECT id,data FROM photos').fetchall()
-        one, two = (b'\xff\xd8\xff' + bytes(n) for n in (5, 6))
+        one, two = (JPEG + bytes(n) for n in (5, 6))
         before = fries()
         for bad in (dict(user=self.user), dict(name=' '), dict(name='double CHEDDAR stack'), dict(detail='x' * 201),
                     dict(detail=None), dict(photo=''), dict(photo=base64.b64encode(b'<svg>').decode())):
@@ -398,10 +402,10 @@ class Orders(unittest.TestCase):
         for doc in api.PAPERS['rider']:
             with self.assertRaisesRegex(ValueError, 'documents'):
                 self.call('shift', dict(online=True), key)
-            self.call('papers', dict(doc=doc, photo=self.jpeg, until=soon), key)
+            sent = self.call('papers', dict(doc=doc, photo=self.jpeg, until=soon), key)['papers'][doc]['sent']
             with self.assertRaises((ValueError, KeyError)):  # Nobody approves their own.
-                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), key)
-            self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), api.ADMIN)
+                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True, sent=sent), key)
+            self.call('papers', dict(rider=made['rider'], doc=doc, ok=True, sent=sent), api.ADMIN)
         self.assertTrue(self.call('shift', dict(online=True), key)['online'])
         path = f"paper/{made['rider']}/ic"
         self.assertEqual(self.call(path, user=api.ADMIN)['photo'], self.jpeg)
@@ -411,9 +415,14 @@ class Orders(unittest.TestCase):
                     self.call(route, user=user)
         # A renewal, even a refused one, never cancels the approval before it.
         late = (api.today() + timedelta(days=9)).isoformat()
+        sent = []
         for _ in range(2):
-            self.assertEqual(self.call('papers', dict(doc='licence', photo=self.jpeg, until=late), key)['missing'], [])
-        self.assertEqual(self.call('papers', dict(rider=made['rider'], doc='licence', ok=False), api.ADMIN)['missing'], [])
+            me = self.call('papers', dict(doc='licence', photo=self.jpeg, until=late), key)
+            self.assertEqual(me['missing'], [])
+            sent.append(me['papers']['licence']['sent'])
+        with self.assertRaisesRegex(ValueError, 'new photo'):  # The admin was looking at the one before.
+            self.call('papers', dict(rider=made['rider'], doc='licence', ok=True, sent=sent[0]), api.ADMIN)
+        self.assertEqual(self.call('papers', dict(rider=made['rider'], doc='licence', ok=False, sent=sent[1]), api.ADMIN)['missing'], [])
         oid = self.cooking()
         later = api.now() + timedelta(days=2)
         with patch.object(api, 'now', lambda: later):
@@ -422,6 +431,13 @@ class Orders(unittest.TestCase):
                 self.call('accept', dict(id=oid), key)
             with self.assertRaisesRegex(ValueError, 'expired'):
                 self.call('papers', dict(doc='licence', photo=self.jpeg, until=soon), key)
+
+    def test_photo_size(self):
+        sized = lambda tall, wide: b'\xff\xd8\xff\xe0\x00\x04ab\xff\xc2\x00\x11\x08' + tall.to_bytes(2, 'big') + wide.to_bytes(2, 'big') + bytes(9)
+        self.assertTrue(api.picture(base64.b64encode(sized(2000, 750))))
+        for bad in (sized(65500, 65500), sized(10, 2001), sized(0, 10), b'\xff\xd8\xff' + bytes(50), b'\xff\xd8' + b'\xff' * 50, JPEG[:9]):
+            with self.assertRaisesRegex(ValueError, 'another photo'):
+                api.picture(base64.b64encode(bad))
 
     def test_chat_rate_report(self):
         rider, stranger = self.rider(), self.rider()
@@ -491,7 +507,7 @@ class Orders(unittest.TestCase):
         def photos():
             with closing(sqlite3.connect(api.DB)) as db:
                 return db.execute('SELECT id,data FROM photos').fetchall()
-        one, two = (b'\xff\xd8\xff' + bytes(n) for n in (5, 6))
+        one, two = (JPEG + bytes(n) for n in (5, 6))
         rider, oid = self.rider(), self.cooking()
         self.assertEqual(self.call('offers', user=rider)[0]['photo'], 'burger')
         before = self.call('menu')
@@ -568,8 +584,8 @@ class Orders(unittest.TestCase):
         if online:
             self.call('papers', dict(phone='0112223333'), key)
             for doc in api.PAPERS[kind]:
-                self.call('papers', dict(doc=doc, photo=self.jpeg, until=api.today().isoformat()), key)
-                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True), api.ADMIN)
+                me = self.call('papers', dict(doc=doc, photo=self.jpeg, until=api.today().isoformat()), key)
+                self.call('papers', dict(rider=made['rider'], doc=doc, ok=True, sent=me['papers'][doc]['sent']), api.ADMIN)
             self.call('shift', dict(online=True, lat=3.147, lng=101.711), key)
         return key
 

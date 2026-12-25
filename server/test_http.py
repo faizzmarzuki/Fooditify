@@ -15,6 +15,10 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 
+# The start of a JPEG of 16 by 16 pixels.
+JPEG = b'\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10'
+
+
 class HTTP(unittest.TestCase):
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as work:
@@ -42,7 +46,7 @@ class HTTP(unittest.TestCase):
                     send('update', dict(id=data['id'], status='Preparing'), api.ADMIN)
                     self.assertEqual(send('orders')[0]['status'], 'Preparing')
 
-                    photo = b'\xff\xd8\xff' + bytes(400000)
+                    photo = JPEG + bytes(400000)
                     dish = dict(id=str(uuid.uuid4()), name='New', detail='', price=900, photo=base64.b64encode(photo).decode())
                     send('menu', dict(shop='pizza', add=dish), api.ADMIN)
                     with urlopen(base + 'photo/' + dish['id'], timeout=5) as response:
@@ -73,9 +77,9 @@ class HTTP(unittest.TestCase):
                     made = send('rider', api.ADMIN, dict(name='Aina'))[0]
                     send('papers', made['token'], dict(phone='0112223333'))
                     for doc in api.PAPERS['rider']:
-                        send('papers', made['token'], dict(doc=doc, until=api.today().isoformat(),
-                                                           photo=base64.b64encode(b'\xff\xd8\xff' + bytes(50)).decode()))
-                        send('papers', api.ADMIN, dict(rider=made['rider'], doc=doc, ok=True))
+                        me, *_ = send('papers', made['token'], dict(doc=doc, until=api.today().isoformat(),
+                                                                    photo=base64.b64encode(JPEG + bytes(50)).decode()))
+                        send('papers', api.ADMIN, dict(rider=made['rider'], doc=doc, ok=True, sent=me['papers'][doc]['sent']))
                     send('shift', made['token'], dict(online=True))
                     with mock.patch.object(api, 'HOLD', 3):
                         waits = [pool.submit(send, path, key, None, send(path, key)[1]) for path, key in

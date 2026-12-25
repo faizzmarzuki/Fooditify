@@ -218,10 +218,21 @@ def person(me):
 
 
 def picture(data):
-    # shortcut: trusts invited shops on the photo's pixel size, check it before shops can sign themselves up
     photo = base64.b64decode(data, validate=True)
-    require(photo.startswith(b'\xff\xd8\xff') and len(photo) <= 500000, 'Choose another photo')
+    require(photo.startswith(b'\xff\xd8\xff') and len(photo) <= 500000 and 0 < longest(photo) <= 2000, 'Choose another photo')
     return photo
+
+
+def longest(jpeg):
+    """The longer side of a JPEG in pixels, or 0. A tiny file can claim a size that crashes the phone that opens it."""
+    at = 2
+    while at + 9 <= len(jpeg) and jpeg[at] == 0xff:
+        kind = jpeg[at + 1]
+        if 0xc0 <= kind <= 0xcf and kind not in (0xc4, 0xc8, 0xcc):
+            tall, wide = (int.from_bytes(jpeg[n:n + 2], 'big') for n in (at + 5, at + 7))
+            return max(tall, wide) if tall and wide else 0
+        at += 1 if kind == 0xff else 2 + int.from_bytes(jpeg[at + 2:at + 4], 'big')
+    return 0
 
 
 def add(db, shop, dish):
@@ -787,7 +798,7 @@ def ride(db, route, rider, body):
         else:
             doc, needed = body['doc'], PAPERS[me.get('kind', 'rider')]
             require(doc in needed, 'Unknown document')
-            paper = dict(state='waiting', was=good_until(me.get('papers', {}).get(doc, {})))
+            paper = dict(state='waiting', sent=secrets.token_hex(8), was=good_until(me.get('papers', {}).get(doc, {})))
             if needed[doc]:
                 require(isinstance(body['until'], str) and re.fullmatch(r'\d{4}-\d\d-\d\d', body['until'])
                         and date.fromisoformat(body['until']) >= today(), 'This document has expired')
@@ -1034,6 +1045,8 @@ def handle(db, route, key, body):
             me = json.loads(db.execute('SELECT data FROM riders WHERE id=?', (body['rider'],)).fetchone()[0])
             paper = me.get('papers', {}).get(body['doc'])
             require(paper and paper['state'] == 'waiting', 'Nothing to check. Refresh.')
+            # The answer must be about the photo and date the admin saw, not ones sent since.
+            require(body['sent'] == paper.get('sent'), 'They sent a new photo or date. Go back and check it again.')
             require(type(body['ok']) is bool, 'Choose approve or refuse')
             paper['state'] = 'ok' if body['ok'] else 'refused'
             db.execute('UPDATE riders SET data=? WHERE id=?', (json.dumps(me), me['id']))
@@ -1264,6 +1277,8 @@ def answer(route, key, body, seen):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # Seconds a phone may go silent while sending or receiving.
+
     def do_GET(self):
         try:
             if self.path == '/' and self.command == 'GET':
@@ -1305,7 +1320,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as e:
             print('A provider did not answer:', e, flush=True)
             self.reply(502, b'{"error":"Try again"}')  # So a webhook is sent again.
-        except (KeyError, TypeError, AttributeError, OverflowError, StopIteration, sqlite3.InterfaceError, sqlite3.ProgrammingError):
+        except (KeyError, TypeError, AttributeError, OverflowError, StopIteration, RecursionError, sqlite3.InterfaceError, sqlite3.ProgrammingError):
             self.reply(400, b'{"error":"Invalid request"}')
         except ValueError as e:
             self.reply(400, json.dumps(dict(error=str(e))).encode())
@@ -1352,8 +1367,10 @@ def tidy():
 
 
 if __name__ == '__main__':
+    os.umask(0o077)  # The database holds identity documents and addresses, so only this user may read it.
     initialize()
+    os.chmod(DB, 0o600)
     threading.Thread(target=tidy, daemon=True).start()
     server = ThreadingHTTPServer(('127.0.0.1', 8787), Handler)
-    print('Staff desk http://127.0.0.1:8787/   Admin key:', ADMIN, flush=True)
+    print('Staff desk http://127.0.0.1:8787/   Admin key:', 'the one in FOODIFY_ADMIN' if os.getenv('FOODIFY_ADMIN') else ADMIN, flush=True)
     server.serve_forever()

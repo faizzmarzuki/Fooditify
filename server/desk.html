@@ -404,10 +404,9 @@ function riders(){
   })]
 }
 async function check(r,doc,p){
- const path='paper/'+r.id+'/'+doc, {photo}=await api(path)
+ const {photo}=await api('paper/'+r.id+'/'+doc)
  const answer=ok=>async()=>{
-  if((await api(path)).photo!==photo)throw Error('They sent a new photo. Go back and check that one.')
-  await api('papers',{rider:r.id,doc,ok})
+  await api('papers',{rider:r.id,doc,ok,sent:p.sent})
   return done(papers[doc]+' of '+r.name+(ok?' approved':' refused'))
  }
  const no=act('Refuse',async()=>{const then=await answer(false)();d.end();then()},'red')
