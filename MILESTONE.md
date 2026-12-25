@@ -8,10 +8,10 @@ See it moving: open `design/index.html` through any local web server, for exampl
 
 | Area | Exists | Missing |
 |---|---|---|
-| Customer app | SwiftUI and Compose apps: home, shop page, dish sheet, bag, checkout, live map, chat and rating | Online payment, accounts, push |
-| Shop app | SwiftUI and Compose apps: sign in with a shop key, ringing new orders, kitchen board, handover, open and pause, sales, past orders, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out | Ringing with the phone locked |
-| Rider app | SwiftUI and Compose apps: sign in with a rider key, one map for going online, offers and trips, documents, trips and pay, chat, calls, stars and reports | Sign-up, dispatch to the nearest rider, paying riders, problems |
-| Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles | Accounts, hosting |
+| Customer app | SwiftUI and Compose apps: home, shop page, dish sheet, bag, checkout, live map, chat, rating, phone sign-in, saved places, online payment and refunds, Live Activity and Android's ongoing notification | A merchant account, push |
+| Shop app | SwiftUI and Compose apps: ask to join, sign in with a shop key, ringing new orders with a countdown, kitchen board, handover, open and pause, sales, past orders, opening hours, shop photo, adding, editing and removing dishes with photos, prices, sizes and extras, sold out, weekly statements | Ringing with the phone locked |
+| Rider app | SwiftUI and Compose apps: sign up by phone, one map for going online, offers and trips, documents, trips and pay, chat, calls, stars and reports, nearest rider first, photo at the door, problems, weekly statements | Sending riders their money |
+| Server | One Python file on SQLite, loopback only, with customer, shop, rider and admin roles, phone accounts, payments through Stripe, Curlec or HitPay | Hosting, an SMS provider |
 | Design | One set of colours, type, shapes, motion and controls in both cores, used on every screen | Brand font |
 | Map | Foodify's own style on OpenStreetMap, the same in all six apps | Our own tile and routing servers |
 
@@ -26,13 +26,18 @@ Keep: the price checks, safe order retry and guest ordering in `server/api.py` a
 | mango | `#FFB81C` | `#FFB81C` | The main button, the rider, the pickup code. Text on it is always `#1A1917` (10.1:1), never white (1.7:1) |
 | ink | `#1A1917` | `#F5F4F2` | Text, icons, the route, what is selected (17.6:1, dark 16.9:1) |
 | muted | `#6B6862` | `#A8A49C` | Secondary text (5.6:1, dark 7.5:1) |
-| surface | `#FFFFFF` | `#141312` | Screens and sheets |
-| fill | `#F5F4F2` | `#211F1D` | Fields, chips, second buttons |
+| surface | `#FFFFFF` | `#141312` | Screens, and sheets on iOS |
+| low | `#FAF9F7` | `#1C1A18` | Android sheets |
+| fill | `#F5F4F2` | `#211F1D` | Rows, chips, the Android navigation bar, disabled buttons. Fields and second buttons on iOS |
+| high | `#EFEDE9` | `#2B2926` | Android dialogs, menus, search |
+| top | `#E8E5E0` | `#35322E` | Android second buttons and the selected tab. Only ink text on it |
 | line | `#E6E4E0` | `#35322E` | Dividers and card edges |
 | danger | `#C8321A` | `#FF7A5C` | Errors, cancel, remove (5.3:1, dark 7.2:1) |
 | good | `#1B7F47` | `#5CC98A` | Success, open, vegetarian (5.0:1, dark 9.0:1) |
 
 **Shape:** corners are 16 for cards, photos and buttons, 12 for fields and things inside a card, 24 for sheets. Spacing goes in steps of 4. Shadows are only for things that float: the sheet, pins and buttons over a map or photo.
+
+**Each phone feels like itself.** iOS uses filled fields and Liquid Glass. Android follows Material 3: outlined fields, buttons that tighten their corners when pressed (16 to 12, second buttons 12 to 8), and rows joined in groups with 16 outer corners, 4 inner corners and 2 between them. Main buttons are 56 high there, second ones 40 with a 48 touch area. The sources are in [design/RESEARCH.md](design/RESEARCH.md#android).
 
 App icons: Foodify is mango, Foodify Shop is brown (`#523700`), Foodify Rider is red (`#D7371B`). The wordmark is brown, or cream (`#FFEFC7`) in dark mode. Never show state by colour alone.
 
@@ -44,13 +49,13 @@ App icons: Foodify is mango, Foodify Shop is brown (`#523700`), Foodify Rider is
 | title (iOS `heading`) | 24 bold | Title 2 | Page and sheet titles |
 | head | 18 semibold | Title 3 | Sections, dishes on kitchen tickets |
 | strong | 16 semibold | Headline | Names, buttons |
-| body | 16 | Body | Everything else |
+| body | 16, 24 line | Body | Everything else |
 | label | 14 medium | Subheadline | Status, chips |
-| small | 13 | Footnote | Details |
+| small | 13, 20 line | Footnote | Details |
 
 A brand font can replace it later in one file per platform. All sizes follow the phone's text-size setting.
 
-**Illustrations:** one cast of people, the smiling bag and the red scooter. Change `design/illustrations/build.py` and rerun it to add a scene in the same style.
+**Illustrations:** one cast of people, the smiling bag and the red scooter, in 33 scenes that move in the apps. They are original: friendly like the big delivery apps, but not a copy of anyone's. Add a scene in `design/illustrations/build.py`, its movement in `motion.py`, and rerun `build.py`. `build.py --check` tells you if the two no longer match.
 
 | File | Where it goes |
 |---|---|
@@ -76,6 +81,12 @@ A brand font can replace it later in one file per platform. All sizes follow the
 | rider-earnings | Rider: trip complete, earnings |
 | customer-unreachable | Rider: customer does not answer |
 | rider-breakdown | Rider: breakdown or trip problem |
+| welcome, shop-welcome, rider-welcome | First screen of each app |
+| location-permission, notifications-permission | Before the phone asks |
+| payment, payment-waiting, payment-failed | Choosing how to pay, and what happened |
+| search-empty | Nothing found |
+| sold-out | Dish or shop has run out |
+| trips-empty | Rider: no trips yet |
 | icon-customer, icon-shop, icon-rider | Masters for the app icons |
 
 ## The work
@@ -101,23 +112,23 @@ A brand font can replace it later in one file per platform. All sizes follow the
 Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already know. Evidence for each choice is in [design/RESEARCH.md](design/RESEARCH.md).
 
 - [x] A pin on the customer's door, set on the map before a delivery and movable from the bag and Profile.
-- [ ] Welcome, location permission, sign in, address suggestions while typing.
+- [x] Welcome, location permission, sign in, address suggestions while typing.
 - [x] Home: address bar, search, category photos, offers, shop rows. No skeleton: the saved menu shows at once.
 - [x] Home and shop page rebuilt from research: order again, slim promotion, fee on every card, + on the photo.
 - [x] Shop page: photo grows into a collapsing header, pinned title bar, closed state.
-- [ ] Shop page: sticky menu sections and search in menu, once menus have sections and more than two dishes.
+- [x] Shop page: menu sections and search in the menu.
 - [x] Dish sheet: sizes, extras, a note, quantity and a running price. Lines can be changed in the bag.
 - [x] Bag and checkout: edit, delivery or pickup, arrival time, promo, fees and total in plain sight.
 - [x] Delivery fee by distance, at least RM 3.00, exact on every card once the door is set, and "Too far to deliver" beyond 12 km.
-- [ ] Checkout: payment method.
+- [x] Checkout: card, online banking (FPX), e-wallet, DuitNow QR or cash, leave at the door, and what to do when a payment fails.
 - [x] Halal and vegetarian filters. Shops send a halal certificate, an admin checks it, and it shows until it expires. Shops mark vegetarian dishes themselves.
 - [x] Live tracking: full-screen map with the rider, the route and what is left of it, arrival time, call, chat, cancel while allowed.
-- [ ] Live tracking: a notice when the rider arrives.
+- [x] Live tracking: a notice when the rider arrives.
 - [x] Delivered: rate shop and rider, reorder, report a problem.
 - [x] Orders: date and time on every order, older ones 20 at a time.
-- [ ] Delivered: receipt.
-- [ ] iOS Live Activity and Android ongoing notification for the current order.
-- [ ] Empty, offline, error and sold-out states.
+- [x] Receipt on every order, with the refund on a cancelled one.
+- [x] iOS Live Activity and Android ongoing notification for the current order.
+- [x] Empty, offline, error and sold-out states.
 
 **Done when** a first-time user can order without help on both platforms, and every screen matches its motion row.
 
@@ -128,17 +139,18 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 - [x] Shop photo: replace the big picture, with a preview before customers see it.
 - [x] Incoming order that rings until answered while the app is open, with accept, choose prep time, or decline with a reason the customer sees.
 - [ ] Ring with the phone locked or the app closed. Needs push notifications and hosting. Until then the app must stay open on the counter.
-- [ ] Countdown on a new order, once there is a rule for what happens when a shop doesn't answer. The ticket shows how long it has waited.
+- [x] Countdown on a new order. After 10 minutes without an answer it is cancelled, and refunded if it was paid.
 - [x] Order board: new, cooking, ready. Tabs on phones, three columns on tablets.
 - [x] Pickup code handover, customer pickup, and deliver it yourself when no rider takes it.
 - [x] See the rider coming on the ticket's map.
-- [ ] Rider arrival notice.
+- [x] Rider arrival notice.
 - [x] Menu editing: add and remove dishes with a photo, price, sold out.
 - [x] Sizes and extras for each dish, and on kitchen tickets with the customer's note.
 - [x] Menu editing: changing the name, description or photo of a dish already on the menu.
 - [x] Sales: orders and takings for today and each day this week.
 - [x] Commission: 15% of the food recorded on every order. Sales shows what the shop keeps this week.
-- [ ] Bill shops for commission, once they agree to it and riders' cash is settled.
+- [x] Weekly statements: food, commission and what is owed. An admin marks each one paid.
+- [ ] Send the money and invoice the commission, once shops agree to it.
 - [x] Past orders: finished, declined and cancelled, by day, 20 at a time.
 - [ ] Retire `server/desk.html` for shops. Keep it for admin until an admin tool exists.
 
@@ -147,38 +159,42 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 ### 4. Rider app
 
 - [x] Document upload, admin approval and expiry, for riders and walkers.
-- [ ] Sign up without an admin-issued key.
+- [x] Sign up by phone, as a rider or a walker.
 - [x] Go online and offline, with location shared only while online.
 - [x] Keep offers and location working behind other apps and with the screen off, with alerts for new orders, packed orders and removed deliveries. Tested on the Android emulator.
 - [ ] Check the same on a real iPhone, and on Android phones that close background apps to save battery.
 - [x] Offer card: shop, area, dishes, whether it is packed, slide to accept or pass.
 - [x] Offer card: pay and distance, with separate rates for riders and walkers.
-- [ ] Offer card: drop-off area and countdown. Pay for the ride to the shop.
+- [x] Offer card: rough drop-off area on the map.
 - [x] Chat and calls between customer, shop and rider that close when the order ends, then stars and reports.
 - [x] The same map inside all six apps, with the shop, the customer, the rider and the route. No key or billing.
 - [x] Real roads, distances and arrival times when `FOODIFY_ROUTES` points at a routing server.
 - [ ] Run our own routing server.
 - [x] Trip: directions in the phone's map app, pickup code, call the customer, cash to collect, hand back, delivered. The trip stays on the phone through a lost signal or restart.
-- [ ] Trip: proof of delivery.
+- [x] Trip: photo at the door, required for "leave at my door" and kept if the signal drops.
 - [x] Trips, pay and cash collected by day and week.
-- [ ] Pay for each trip in a list, weekly statements, SOCSO deductions and paying riders out.
-- [ ] Problems: shop closed, customer unreachable, breakdown, emergency contact.
+- [x] Pay for each trip in a list, and weekly statements that take off the cash already collected.
+- [ ] Pay for the ride to the shop, SOCSO deductions and paying riders out.
+- [x] Problems: shop closed, customer unreachable, breakdown, emergency contact.
 - [x] Large controls at the bottom that work one-handed.
 - [ ] Check contrast in sunlight, and the slide control on a real iPhone.
-- [ ] Dispatch: offer to the nearest online rider, then the next after a timeout. Tell the shop if nobody accepts.
+- [x] Dispatch: the nearest rider sees an order first, the next one 30 seconds later. The shop hears if nobody takes it in 5 minutes.
 
 **Done when** a real rider completes a trip on a real phone, including a lost signal midway, and nobody else can see their location after delivery.
 
 ### 5. Make it real
 
 - [ ] Hosted HTTPS service, managed database, backups, staging copy. Move live updates off one thread per waiting app.
-- [ ] Phone sign-in for all three roles. Tokens in Keychain and Keystore, not preferences.
-- [ ] Payments and refunds through a provider. Cash stays available.
+- [x] Phone sign-in for customers and riders. Keys in the Keychain on iOS.
+- [ ] A provider that texts the codes. Keys in the Keystore on Android.
+- [x] Payments and refunds through Stripe, Curlec or HitPay, tested with a stand-in page. Cash stays available.
+- [ ] Open a merchant account, then try real sandbox payments and refunds.
 - [ ] Push notifications on both platforms.
 - [ ] Our own map tiles (a copy of Malaysia) and routing server, and address search.
-- [ ] Admin: approve shops and riders, handle refunds and disputes.
+- [x] Admin on the web desk: riders and documents, shops that ask to join, payments, refunds, statements and problems.
 - [x] Clear customers' contact details and chats 30 days after an order.
-- [ ] Privacy policy, deletion on request, a legal check of the 30 days, security review.
+- [x] Delete an account in the customer and rider apps.
+- [ ] Privacy policy and terms (the ones in the apps are drafts), a legal check of the 30 days, security review.
 - [ ] Crash reporting and alerts.
 
 **Done when** a paid order placed on mobile data is delivered, refunded in a test, and restored from backup.
@@ -195,7 +211,7 @@ Layout follows what GrabFood, foodpanda, Uber Eats and DoorDash users already kn
 
 ## Motion
 
-Motion explains what changed: where a thing came from, where it went, or that a tap worked. It never delays a tap, never loops and never decorates. The sources are in [design/RESEARCH.md](design/RESEARCH.md#motion).
+Motion explains what changed: where a thing came from, where it went, or that a tap worked. It never delays a tap, never loops and never decorates. Illustrations are the one exception: they move gently, and stay still when the phone asks for reduced motion. The sources are in [design/RESEARCH.md](design/RESEARCH.md#motion).
 
 | Name | For | SwiftUI | Compose |
 |---|---|---|---|
@@ -220,6 +236,7 @@ Motion explains what changed: where a thing came from, where it went, or that a 
 | Rider | Slide to accept, deliver or go online | Follows the finger, returns if let go early |
 | Rider | Offer, collect, deliver | The map stays. Only the sheet's content changes |
 | Customer, rider | Delivered | One green tick draws itself, with a haptic |
+| All | Illustrations | Small loops such as steam, a wave or passing streets. Success scenes play once |
 
 Rules for every screen:
 
@@ -236,6 +253,7 @@ Rules for every screen:
 2. **Riders.** Your own riders, or each shop's riders? The plan assumes your own.
 3. **Payment provider.** Needs a Malaysian business account. FPX and e-wallets matter as much as cards here.
 4. **Pilot area.** One neighbourhood where shops and riders are close together.
+5. **Illustrations in adverts.** The welcome skyline hints at the KL twin towers. Check their image rights before using it in marketing.
 
 ## Not in this milestone
 

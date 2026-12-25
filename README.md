@@ -1,6 +1,6 @@
 # Foodify
 
-Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. Each app works today. The shop app handles orders, prices and sold-out dishes. Keys are still issued in a browser on the staff desk. This is a development build for testing with fictional data. No payment is taken and no delivery is dispatched.
+Foodify has three native apps on each platform: customer, shop and rider. Android uses Kotlin and Jetpack Compose, iOS uses SwiftUI, and all of them share a local Python 3.9+ and SQLite service. Shop keys are issued on the web staff desk; customers and riders sign in by phone. This is a development build for testing with fictional data. No real money moves until you connect a payment provider.
 
 The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTONE.md), with artwork and an animated prototype in `design/`. [design/RESEARCH.md](design/RESEARCH.md) records what the customer screens are based on.
 
@@ -12,11 +12,11 @@ The plan for separate customer, shop and rider apps is in [MILESTONE.md](MILESTO
 | iOS | `ios/Customer` | `ios/Shop` | `ios/Rider` | `ios/Core` |
 | App ID | `my.foodify.app` | `my.foodify.shop` | `my.foodify.rider` | |
 
-The shared folders hold models, networking, colors, type, motion, controls, the map and artwork. iOS also bundles the menu, photos and map style from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`; edit that and rerun it, not the exported files.
+The shared folders hold models, networking, colors, type, motion, controls, the map and artwork. iOS also bundles the menu, photos and map style from `android/core`. Colors follow the system light or dark setting. Artwork and app icons come from `design/illustrations/build.py`, and their movement from `motion.py` beside it. Edit those and rerun `build.py`, not the exported files. Both apps play the same motion files, from `android/core/src/main/assets/art/`.
 
 ## Customer navigation and preview
 
-The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. Before a first delivery, and after an address change, **Place order** opens a map to put a pin on the customer's door. It can also be set or moved from the bag and Profile. **Track order** opens a live screen that follows the status from the staff desk and rider. A live delivery fills the screen with Foodify's own map, under a sheet with the arrival time, the people on the order and its details.
+The three tabs are Explore, Orders and Profile. Explore has a Saved heart beside the address, and an Order again row once an order is completed. Profile also links to saved restaurants. View bag appears after adding food. The bag and menu use the Explore tab. People can order as a guest, or sign in by phone to keep their orders on a new phone. Without an SMS provider the sign-in code appears in the server's Terminal window. During an order, iPhones show a Live Activity (`ios/Live`) and Android an ongoing notification. Both stop updating soon after the app is closed, until there are push notifications. Before a first delivery, and after an address change, **Place order** opens a map to put a pin on the customer's door. It can also be set or moved from the bag and Profile. **Track order** opens a live screen that follows the status from the staff desk and rider. A live delivery fills the screen with Foodify's own map, under a sheet with the arrival time, the people on the order and its details.
 
 **Foodify-tour.html** beside this folder shows six SwiftUI renders from before the redesign. The images use example data and the macOS SDK. The layout and native control styling will differ on phones.
 
@@ -35,6 +35,8 @@ Navigation, tab bars, switches and dialogs are each platform's own, so iOS 26 an
 ## Shops
 
 An admin picks a restaurant on the staff desk and selects **Issue new seller key**. The shop pastes it into Foodify Shop. New orders ring every three seconds until someone accepts them with a prep time or declines with a reason. The customer sees the expected time or the reason. Accepted orders move through Cooking and Ready, as tabs on a phone or three columns on a tablet. When a rider takes an order, Ready shows the code to give them. If no rider does, the shop can deliver it itself.
+
+A new shop can ask to join from the app's first screen; the request appears on the staff desk. A new order fills the screen with a countdown. After 10 minutes without an answer it is cancelled, and refunded if it was paid.
 
 The app must stay open: it can't ring when closed or when the phone is locked. It keeps the screen on, and rings even when the phone is on silent. `design/ring.py` makes the sound.
 
@@ -56,7 +58,7 @@ The shop app has three tabs: Orders, Menu and Shop. **Menu** adds a dish with a 
 
 ## Riders
 
-An admin selects **Add a rider** on the staff desk to get a rider key. The rider pastes it into Foodify Rider, slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. A map shows the way the whole time, and turn-by-turn directions to the customer's pin open in the phone's own map app.
+An admin selects **Riders** on the staff desk to make a rider key, or the rider signs up in Foodify Rider with a phone number. The rider then slides to go online and sees one waiting order at a time. After accepting, the app leads them to the shop, asks for the pickup code, then shows the customer's address, phone number and the cash to collect. A map shows the way the whole time, and turn-by-turn directions to the customer's pin open in the phone's own map app.
 
 While online, the rider can use other apps or turn the screen off. Offers and location carry on, and a notification announces a new order, a packed order or a removed delivery. Android shows an ongoing notification for the whole shift and iOS shows its location indicator. This needs location permission: without it, offers stop when the rider leaves the app. If the phone closes the app completely, the shift resumes when the rider opens it again.
 
@@ -69,7 +71,7 @@ Riders and walkers earn a fixed amount for the first stretch, then more for each
 | Rider (motorcycle) | RM 5.00 up to 2 km | RM 0.80 | 12 km |
 | Walker | RM 4.00 up to 0.5 km | RM 1.50 | 1.5 km |
 
-Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The customer's position is the pin they put on their door. Pay is separate from the cash collected, and nothing pays it out yet. Shop positions are the middle of each sample area.
+Pay is rounded up to the next sen and fixed when the trip is accepted. Distance is a straight line from the shop plus 30% for roads, or the real road distance once there is a routing server (see [Map](#map)). The customer's position is the pin they put on their door. Weekly statements take off the cash already collected and show what is owed either way. An admin marks them paid; the app does not send money. Shop positions are the middle of each sample area.
 
 #### Delivery fee
 
@@ -99,7 +101,7 @@ Only the shop and an admin see commission, on the staff desk and in the shop app
 
 #### Documents
 
-Riders need a phone number and an approved MyKad, face photo, driving licence, road tax and insurance cover note. Walkers need the phone number, MyKad and face photo. Nobody can go online or accept an order without them, or after a dated one expires. An admin approves them from **Riders and reports** on the staff desk. This list is a starting point: check it against current Malaysian rules before launch.
+Riders need a phone number and an approved MyKad, face photo, driving licence, road tax and insurance cover note. Walkers need the phone number, MyKad and face photo. Nobody can go online or accept an order without them, or after a dated one expires. An admin approves them from **Riders** on the staff desk. While a renewal is checked, the approved document before it still counts until it expires. This list is a starting point: check it against current Malaysian rules before launch.
 
 #### Chat, calls, stars and reports
 
@@ -129,6 +131,33 @@ The service accepts these requests with a rider key:
 | `POST /release` | Hand an order back before pickup. An admin can do this at any time |
 
 Once a rider accepts, only that rider can mark the order picked up or delivered. The shop sees the pickup code. After five wrong codes a rider can no longer collect that order and must hand it back for someone else. An admin can give them a fresh start with **Remove rider**, which puts the order back on offer. The customer sees the rider's location only while the order is on the way. With no rider assigned, the shop can still deliver an order itself from the desk.
+
+## Online payments
+
+Customers pay on the provider's own page, so card numbers never reach Foodify. An order paid online reaches the shop only after the server has asked the provider and heard that the money arrived. If the shop doesn't answer in 10 minutes, the order is cancelled and refunded.
+
+To try it without an account, start the server with `FOODIFY_PAY=test`. A stand-in page lets you pay or fail, and no money moves. **Never set this on a public server**, because anyone could then "pay" for free.
+
+For real payments, open a merchant account with at least one provider and set these. Never put them in the repository:
+
+| Variable | Value |
+|---|---|
+| `FOODIFY_URL` | The public `https://` address of this server. Needed with any provider |
+| `FOODIFY_STRIPE` | `secretkey:whsec_…` |
+| `FOODIFY_CURLEC` | `keyid:keysecret:webhooksecret` |
+| `FOODIFY_HITPAY` | `apikey:webhooksalt`, with `:sandbox` at the end for testing |
+| `FOODIFY_ADMIN` | 32 to 128 letters, digits, `-` or `_`. Without it, each start makes a new key |
+| `FOODIFY_TWILIO` | `account:token:sender`, for texting sign-in codes. Without it, codes only appear in the server log |
+
+Then register the webhooks with each provider:
+
+| Provider | Address | Events |
+|---|---|---|
+| Stripe (Snapshot payload) | `/hook/stripe` | `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired` |
+| Curlec | `/hook/curlec` | `payment_link.paid`, `.cancelled`, `.expired` |
+| HitPay | `/hook/hitpay` | `payment_request.completed` |
+
+**Before taking real money:** try each provider's own test account first, refunds included. So far the code has only been checked against their documentation. The server also needs an HTTPS proxy with request limits in front of it, since nothing yet stops one person from requesting many text messages or orders. Run only one copy of the server.
 
 ## Order history and contact details
 
@@ -164,8 +193,8 @@ All six apps draw the same map with [MapLibre](https://maplibre.org/) (BSD licen
 
 Search by dish, cuisine, restaurant or neighborhood. Filter by halal certified or vegetarian, or sort by time or rating. Hearts, profile, bag, order history and a guest identifier persist locally. Each order shows when it was placed, in the phone's time zone. Each bag belongs to one shop. FEAST5 is a reusable sample promotion for food totals of at least RM 50. With less food the bag says how much is missing, and the order goes through at full price. Each dish can carry a note of up to 140 letters, which the shop sees and the rider doesn't. In `POST /orders`, `qty` counts each line. A line is a dish id, or any key described in `picks` by `dish`, `size`, `extras` and `note`. The sample sizes, extras and vegetarian labels appear only on a fresh database. Money is calculated in sen. Offline browsing uses bundled images and the last successful menu. If an order response is lost, retry the pending order with the same ID. The service validates the bag and stores each order transactionally. Ratings are recorded per order. Displayed restaurant ratings, locations and estimates are sample values.
 
-The local staff desk supports price and stock changes, open or pause, issuing shop keys and managing orders. Restaurants and their first dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
+The local staff desk covers orders, payments and refunds, weekly statements, riders and their documents, problems, and shops with their menus and keys. Restaurants and their first dishes are seeded from the JSON catalog. The old Expo/Firebase implementation remains in `legacy/` for reference. No old accounts, credentials or orders have been migrated. See [photo credits](Photos.md).
 
 ## Before a public pilot
 
-Use test details only. Guest tokens and contact details are stored locally in preferences and the demo database. Clearing app storage loses access to that guest's orders. Plan account recovery, secure token storage, staff authentication, a check of how long details are kept, audit logs and backup. Add a hosted authenticated HTTPS API, merchant onboarding and full menu editing, verified addresses and delivery zones, courier dispatch and GPS, push notifications, online payments and refunds, support, and operational monitoring. Complete device, accessibility, security, load and release-signing checks before launch.
+Use test details only. Contact details are stored on the phone and in the demo database, and Android keeps its sign-in key in the app's private preferences. Clearing app storage loses a guest's orders. Still needed: a hosted HTTPS service with request limits and backups, a merchant account, an SMS provider, push notifications, staff accounts in place of one admin key, audit logs, a check of how long details are kept, support and monitoring. Complete device, accessibility, security, load and release-signing checks before launch.

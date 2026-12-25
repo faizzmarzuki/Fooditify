@@ -52,7 +52,38 @@ Researched 25 December 2026.
 | [Material 3 motion](https://m3.material.io/styles/motion/overview/specs) | The Android springs, from its standard scheme, which settles without bouncing |
 | [Uber Base, timing](https://base.uber.com/6d2425e9f/v/0/p/77fcaf-timing) and [transitions](https://base.uber.com/6d2425e9f/v/0/p/312fab-transitions) | Each kind of change has its own transition: old content leaves before new arrives, detail pages slide in from the right, and a photo that stays on screen moves instead of being replaced |
 
-Removed because no source supports them: bouncing buttons, shaking errors, confetti, drifting illustrations, turning wheels, steam and the radar pulse.
+Removed because no source supports them: bouncing buttons, shaking errors, confetti and the radar pulse.
+
+**Illustrations move, by the owner's choice.** Apple advises against motion that is only decorative, so these keep to its other rules: a still picture when the phone asks for reduced motion, nothing to wait for, and small, slow movements. Success scenes play once. The web guideline [Pause, Stop, Hide](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html) also asks for a way to pause motion that lasts over 5 seconds. Here that is only the phone's reduced motion setting.
+
+## Android
+
+Read on 25 December 2026, so the Android apps feel like Android and not like iPhone screens.
+
+| Source | What Foodify took from it |
+|---|---|
+| Material 3 [color roles](https://m3.material.io/styles/color/roles) and [elevation](https://m3.material.io/styles/elevation/applying-elevation) | Five surface tones in place of shadows |
+| [App bars](https://m3.material.io/components/app-bars/guidelines), [edge to edge](https://developer.android.com/design/ui/mobile/guides/layout-and-content/edge-to-edge) | A pinned title bar that tints as content scrolls under it |
+| [Lists](https://m3.material.io/components/lists/guidelines) | Rows joined in groups, without dividers or arrows |
+| [Buttons](https://m3.material.io/components/buttons/specs), [text fields](https://m3.material.io/components/text-fields/guidelines) | Corners that tighten under a finger, outlined fields |
+| [Navigation bar](https://m3.material.io/components/navigation-bar/guidelines), [switch](https://m3.material.io/components/switch/guidelines) | The short bar, and a tick on switches that are on |
+| [Live updates](https://developer.android.com/develop/ui/views/notifications/live-update) | Progress in the order's notification on Android 16 |
+| [Haptics](https://developer.android.com/develop/ui/views/haptics/haptics-principles), [themed icons](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) | A light tap on real changes only, and icons that follow the phone's colors |
+
+## Payments
+
+Researched 25 December 2026. Prices change, so check them before signing up.
+
+| Source | What Foodify took from it |
+|---|---|
+| Curlec by Razorpay: [payment links](https://razorpay.com/docs/my/api/payments/payment-links/create-standard), [webhooks](https://razorpay.com/docs/my/webhooks/validate-test.md), [refunds](https://razorpay.com/docs/my/api/refunds/create-normal.md), [wallets](https://razorpay.com/docs/my/payments/payment-methods/wallets), [fees](https://razorpay.com/my/pricing/) | Online banking (FPX), DuitNow QR and e-wallets. The customer picks the bank or wallet on Curlec's page |
+| Stripe: [Checkout](https://docs.stripe.com/api/checkout/sessions/create.md), [webhooks](https://docs.stripe.com/webhooks.md), [refunds](https://docs.stripe.com/api/refunds/create.md) | Cards, Apple Pay and Google Pay. Asked first for cards when both are set up |
+| [HitPay](https://docs.hitpayapp.com/) | A third choice, with a sandbox that can also try DuitNow QR |
+| [App Store rule 3.1.3(e)](https://developer.apple.com/app-store/review/guidelines/), [Google Play payments policy](https://support.google.com/googleplay/android-developer/answer/9858738) | Food is a physical purchase, so it is paid outside the stores' own payment systems |
+
+- **The provider's own page, not our form.** Card numbers never reach Foodify.
+- **Only the provider's answer counts.** Neither the page closing nor a webhook marks an order paid. The server asks the provider each time.
+- **Paid first, then cooked.** The shop sees an order only once the money has arrived. It then has 10 minutes to answer, or the order is cancelled and the money goes back.
 
 ## Supported, but not built
 
