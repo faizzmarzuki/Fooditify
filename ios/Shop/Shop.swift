@@ -1,5 +1,5 @@
 import SwiftUI
-import AVFoundation
+import AudioToolbox
 import PhotosUI
 
 @main struct ShopApp: App {
@@ -10,11 +10,12 @@ struct Front: View {
     @StateObject private var m = Store()
     @Environment(\.scenePhase) private var phase
     @State private var beats = 0
+    @AppStorage("awake") private var awake = true
     private var ringing: Bool { !m.fresh.isEmpty && phase != .background }
     var body: some View {
         VStack(spacing:0) {
-            if m.offline { Offline(text:"No connection. New orders can’t ring. Trying again…") }
-            Swap(key:m.key.isEmpty ? "key" : "main",alignment:.top) { if m.key.isEmpty { SignIn(m:m) } else { Main(m:m) } }
+            if m.offline && !m.key.isEmpty { Offline(text:"No connection. New orders can’t ring. Trying again…") }
+            Swap(key:m.key.isEmpty ? "key" : "main",alignment:.top) { if m.key.isEmpty { Welcome(m:m) } else { Main(m:m) } }
         }
         .app().animation(Motion.move,value:m.offline)
         .task(id:"\(phase == .background)"+m.key) {
@@ -23,57 +24,57 @@ struct Front: View {
         }
         .task(id:ringing) { if ringing { await ring() } }
         .sensoryFeedback(.warning,trigger:beats)
-        // Orders only ring while the app is open, so the screen stays on.
-        .onChange(of:m.key.isEmpty,initial:true) { _,out in UIApplication.shared.isIdleTimerDisabled = !out }
+        // A phone on silent buzzes instead.
+        .onChange(of:m.arrivals) {
+            AudioServicesPlayAlertSound(1013)
+            AccessibilityNotification.Announcement("A rider is almost here").post()
+        }
+        // Orders only ring while the app is open, so the screen stays on unless the shop turns that off.
+        .onChange(of:awake && !m.key.isEmpty,initial:true) { _,on in UIApplication.shared.isIdleTimerDisabled = on }
     }
     /// Rings and buzzes until every new order is answered.
     // shortcut: silent when the app is closed or the phone is locked, needs push notifications before a pilot
     private func ring() async {
-        // Playback still sounds when the phone is on silent.
-        try? AVAudioSession.sharedInstance().setCategory(.playback,options:.duckOthers)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        defer { try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation) }
-        let bell = Bundle.main.url(forResource:"ring",withExtension:"wav").flatMap { try? AVAudioPlayer(contentsOf:$0) }
-        defer { bell?.stop() }
+        defer { Bell.stop() }
         while !Task.isCancelled {
-            bell?.currentTime = 0
-            bell?.play()
+            Bell.ring()
             beats += 1
             try? await Task.sleep(for:.seconds(3))
         }
     }
 }
 
-private struct SignIn: View {
-    @ObservedObject var m: Store
-    @State private var key = ""
-    var body: some View {
-        Page {
-            Wordmark().frame(width:120,height:46)
-            Art(name:"shop-kitchen").frame(maxWidth:.infinity).frame(height:200)
-            Title(title:"Welcome, shop",detail:"Paste the shop key your Foodify admin gave you.")
-            Entry(label:"Shop key",text:$key).autocorrectionDisabled().textInputAutocapitalization(.never)
-        } controls: {
-            Problem(error:m.error)
-            Big(label:"Sign in",enabled:!key.isEmpty,busy:m.busy) { m.signIn(key) }
-        }
-    }
-}
-
-private enum Place: Hashable { case dish(String), choices(String), draft, sales, past, cover, hours, phone, halal }
+enum Place: Hashable { case dish(String), choices(String), draft, sales, statements, past, cover, hours, phone, halal, help }
 private struct Main: View {
     @ObservedObject var m: Store
     @State private var tab = 0
+    @State private var stage: Int? = 0
+    /// New orders someone chose to answer on the board.
+    @State private var aside: Set<String> = []
+    private var call: Ticket? { m.fresh.first { !aside.contains($0.id) } }
     @State private var menu: [Place] = []
     @State private var shop: [Place] = []
     var body: some View {
         // The tabs stay in reach on every page, so a ringing order can be answered halfway through writing a dish.
+        VStack(spacing:0) {
+        if !m.lost.isEmpty { gone.transition(Motion.calm ? .opacity : .move(edge:.top).combined(with:.opacity)) }
         TabView(selection:$tab) {
-            Board(m:m).tabItem { Label("Orders",systemImage:"list.bullet.rectangle.fill") }.badge(m.fresh.count).tag(0)
+            Board(m:m,stage:$stage).tabItem { Label("Orders",systemImage:"list.bullet.rectangle.fill") }.badge(m.fresh.count).tag(0)
             NavigationStack(path:$menu) { Dishes(m:m) { menu.append($0) }.navigationDestination(for:Place.self,destination:page) }
                 .tabItem { Label("Menu",systemImage:"fork.knife") }.tag(1)
             NavigationStack(path:$shop) { Settings(m:m) { shop.append($0) }.navigationDestination(for:Place.self,destination:page) }
                 .tabItem { Label("Shop",systemImage:"storefront.fill") }.tag(2)
+        }
+        }
+        .animation(Motion.move,value:m.lost)
+        .accessibilityHidden(call != nil)
+        .overlay {
+            ZStack {
+                if let t = call {
+                    Call(m:m,t:t,more:m.fresh.count-1) { aside.formUnion(m.fresh.map(\.id)); tab = 0; stage = 0 }
+                        .id(t.id).transition(Motion.through)
+                }
+            }.animation(Motion.move,value:call?.id)
         }
         .overlay(alignment:.top) {
             ZStack {
@@ -112,18 +113,28 @@ private struct Main: View {
             if case .dish(let id)? = menu.first, now?.contains(id) != true { menu = [] }
         }
     }
+    /// Why an order is no longer on the board. Stays until someone has read it.
+    private var gone: some View {
+        HStack(alignment:.top,spacing:12) {
+            VStack(alignment:.leading,spacing:8) { ForEach(m.lost,id:\.self) { Mark(text:$0,good:false) } }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,12)
+            Tool(icon:"xmark",label:"Close") { m.read() }
+        }.bar().padding(.horizontal,16).padding(.vertical,8).background(Color.surface).overlay(alignment:.bottom) { Color.line.frame(height:1) }
+            .onChange(of:m.lost,initial:true) { if let last = m.lost.last { AccessibilityNotification.Announcement(last).post() } }
+    }
     @ViewBuilder private func page(_ p: Place) -> some View {
         Group {
             switch p {
             case .dish(let id): if let d = m.shop?.items.first(where:{ $0.id == id }) { DishPage(m:m,d:d) { menu.append($0) } }
             case .choices(let id): if let d = m.shop?.items.first(where:{ $0.id == id }) { Choices(m:m,d:d) }
             case .draft: NewDish(m:m)
-            case .sales: Sales(m:m)
+            case .sales: Sales(m:m) { shop.append(.statements) }
+            case .statements: Statement(api:m.api,rider:false)
             case .past: Past(m:m)
             case .cover: Cover(m:m)
-            case .hours: Week(m:m)
+            case .hours: Hours(m:m)
             case .phone: Phone(m:m)
             case .halal: Halal(m:m)
+            case .help: HelpPage(api:m.api,who:"shop")
             }
         }.navigationBarTitleDisplayMode(.inline)
     }
@@ -132,13 +143,13 @@ private struct Main: View {
 // MARK: Orders
 private struct Board: View {
     @ObservedObject var m: Store
-    @State private var stage: Int? = 0
+    @Binding var stage: Int?
     private let names = ["New","Cooking","Ready"]
     var body: some View {
         let lists = [m.fresh,m.cooking,m.ready]
         VStack(spacing:0) {
-            Header(m:m)
-            GeometryReader { g in
+            Header(m:m).bar()
+            if !m.loaded { Page { Pending(m:m) } } else { GeometryReader { g in
                 if g.size.width >= 700 {
                     HStack(alignment:.top,spacing:0) {
                         ForEach(0..<3,id:\.self) { k in
@@ -159,7 +170,7 @@ private struct Board: View {
                         .scrollTargetBehavior(.paging).scrollPosition(id:$stage).scrollIndicators(.hidden)
                     }
                 }
-            }
+            } }
             if m.error != nil { Problem(error:m.error).padding(.horizontal,16).padding(.vertical,8) }
         }.background(Color.surface.ignoresSafeArea())
     }
@@ -196,7 +207,7 @@ private struct Lane: View {
     var body: some View {
         ScrollView {
             VStack(spacing:12) {
-                if list.isEmpty && m.loaded { empty.transition(Motion.through) }
+                if list.isEmpty { empty.transition(Motion.through) }
                 ForEach(list) { t in
                     Group {
                         switch stage {
@@ -224,33 +235,24 @@ private struct Slip<S: View, V: View>: View {
     let t: Ticket
     @ViewBuilder let side: S
     @ViewBuilder let content: V
+    private var live: Bool { !["Completed","Cancelled"].contains(t.status) }
+    private let trouble = ["unreachable":"The customer isn’t answering the rider. Foodify is helping.","breakdown":"The rider broke down. Foodify is helping.",
+        "accident":"The rider had an accident. Foodify is helping."]
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            HStack(spacing:12) {
-                VStack(alignment:.leading,spacing:0) {
-                    Text(t.number).font(.head)
-                    Text((t.pickup ? "Pickup" : "Delivery")+"  ·  "+t.name).foregroundStyle(Color.muted)
-                }.accessibilityElement(children:.combine)
-                Spacer(minLength:0)
-                side
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:12) { Named(t:t).fixedSize(); Spacer(minLength:0); side.fixedSize() }
+                VStack(alignment:.leading,spacing:12) { Named(t:t); side }
             }
             Divider()
-            // Read from across a kitchen, so the dishes are the largest text on the ticket.
-            if let lines = t.lines {
-                ForEach(Array(lines.enumerated()),id:\.offset) { _,l in
-                    VStack(alignment:.leading,spacing:2) {
-                        Text("\(l.qty) × \(l.name)").font(.head)
-                        Group {
-                            ForEach(l.chosen,id:\.self) { Text("+ "+$0) }
-                            if !l.note.isEmpty { Text("“\(l.note)”").font(.strong).foregroundStyle(Color.danger) }
-                        }.padding(.leading,28)
-                    }
-                }
-            } else {
-                // Orders from before sizes and extras have no lines.
-                ForEach(t.summary.split(separator:#/, (?=\d+ × )/#),id:\.self) { Text($0).font(.head) }
+            Plates(t:t)
+            if live {
+                Owed(t:t)
+                if t.leave == true { News(icon:"door.left.hand.closed",text:"Leave at the door") }
+                if let problem = t.problem { News(icon:"exclamationmark.triangle.fill",text:trouble[problem] ?? "The rider needs help. Foodify is on it.",back:.danger,front:.surface) }
+                else if t.coming { News(icon:t.riderKind == "walker" ? "figure.walk" : bike,text:"Rider is almost here",back:.ink,front:.surface) }
             }
-            if !t.note.isEmpty { Text("Note: "+t.note).font(.strong).padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.fill,in:soft) }
+            if let back = t.refund { Mark(text:back.done ? "\(rm(back.sen)) sent back to the customer" : "\(rm(back.sen)) is on its way back to the customer",good:back.done ? true : nil) }
             content
             if let lat = t.lat, let lng = t.lng {
                 LiveMap(from:t.from,to:t.to,rider:[lat,lng],walks:t.riderKind == "walker",path:t.path,road:t.road,step:t.step,going:t.status == "On the way",still:true).frame(height:200).clipShape(soft)
@@ -268,27 +270,13 @@ private struct Fresh: View {
     init(m: Store,t: Ticket) { self.m = m; self.t = t; _mins = State(initialValue:m.usual) }
     var body: some View {
         Slip(m:m,t:t) {
-            TimelineView(.periodic(from:.now,by:1)) { now in
-                let s = max(0,Int(now.date.timeIntervalSince1970-t.placed))
-                VStack(alignment:.trailing,spacing:0) {
-                    Text("Waiting").font(.small).foregroundStyle(Color.muted)
-                    Text("\(s/60):"+String(format:"%02d",s%60)).font(.head).monospacedDigit()
-                }.accessibilityElement(children:.combine)
-            }
+            if let until = t.until { TimeLeft(until:until) }
         } content: {
-            Text(rm(t.total)+" in cash").foregroundStyle(Color.muted)
-            Text("Minutes until ready").font(.strong)
-            // Wraps to a second row when the text is large.
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:52),spacing:8)],alignment:.leading,spacing:0) {
-                ForEach([10,15,20,30,45],id:\.self) { n in Chip(label:"\(n)",on:mins == n) { mins = n }.accessibilityLabel("\(n) minutes") }
-            }
+            Minutes(mins:$mins)
             Big(label:"Accept",enabled:!m.busy) { m.accept(t,mins) }
             Plain(label:"Decline",danger:true,enabled:!m.busy) { ask = true }
         }
-        .alert("Decline \(t.number)?",isPresented:$ask) {
-            ForEach(["Too busy right now","Something is sold out","Closing soon"],id:\.self) { why in Button(why,role:.destructive) { m.decline(t,why) } }
-            Button("Keep order",role:.cancel) {}
-        } message: { Text("The customer sees the reason you choose.") }
+        .declines(t,m,$ask)
     }
 }
 private struct Cooking: View {
@@ -300,7 +288,8 @@ private struct Cooking: View {
                 TimelineView(.periodic(from:.now,by:1)) { now in Ring(left:Int(due-now.date.timeIntervalSince1970),whole:max(1,t.mins ?? 15)*60) }
             }
         } content: {
-            if let rider = t.riderName { Mark(text:rider+" is coming to collect",good:true) }
+            if let rider = t.riderName { if !t.coming { Mark(text:rider+" is coming to collect",good:true) } }
+            else if t.norider == true { News(icon:"clock",text:"No rider yet. You can deliver it yourself once it’s packed.") }
             Big(label:"Packed and ready",enabled:!m.busy) { m.advance(t,"Ready") }
         }
     }
@@ -333,16 +322,22 @@ private struct Ready: View {
         Slip(m:m,t:t) {} content: {
             if t.pickup {
                 Text("Check the order number on the customer’s phone.").foregroundStyle(Color.muted)
-                Big(label:"Collected",enabled:!m.busy,amount:rm(t.total)) { m.advance(t,"Completed") }
+                Big(label:"Collected",enabled:!m.busy) { m.advance(t,"Completed") }
             } else if t.status == "On the way" {
-                Mark(text:"You’re delivering this one",good:true)
-                Text(t.address ?? "")
-                Big(label:"Delivered",enabled:!m.busy,amount:rm(t.total)) { m.advance(t,"Completed") }
+                // One with a rider is only here because of a problem, and Foodify settles that.
+                if t.own {
+                    Mark(text:"You’re delivering this one",good:true)
+                    Text(t.address ?? "").font(.strong)
+                    Big(label:"Delivered",enabled:!m.busy) { m.advance(t,"Completed") }
+                }
             } else if let code = t.code {
                 VStack(spacing:0) {
                     Text("Give this code to "+(t.riderName ?? "the rider")).font(.label).multilineTextAlignment(.center)
                     Text(code).font(.display).monospacedDigit().tracking(8).accessibilityLabel("Pickup code "+code.map(String.init).joined(separator:" "))
                 }.foregroundStyle(Color.onMango).padding(12).frame(maxWidth:.infinity).background(Color.mango,in:soft).accessibilityElement(children:.combine)
+            } else if t.norider == true {
+                News(icon:"clock",text:"No rider yet. You can deliver it yourself.")
+                Big(label:"Deliver it yourself",enabled:!m.busy) { ask = true }
             } else {
                 Mark(text:"Waiting for a rider",good:nil)
                 Quiet(label:"Deliver it yourself") { ask = true }
@@ -351,7 +346,7 @@ private struct Ready: View {
         .alert("Deliver \(t.number) yourself?",isPresented:$ask) {
             Button("Deliver it") { m.advance(t,"On the way") }
             Button("Wait for a rider",role:.cancel) {}
-        } message: { Text("Riders will no longer be offered this order.") }
+        } message: { Text("Riders will no longer be offered this order."+(t.owed > 0 ? " Collect \(rm(t.owed)) in cash at the door." : "")) }
     }
 }
 
@@ -360,47 +355,72 @@ private func some(_ list: [Choice]?,_ word: String) -> String {
     guard let n = list?.count, n > 0 else { return "" }
     return "  ·  \(n) \(word)"+(n == 1 ? "" : "s")
 }
+/// The parts of the menu in the order they first appear. Dishes in none come last.
+private func parts(_ dishes: [Dish]) -> [String] {
+    var all: [String] = []
+    for d in dishes { if let s = d.section, !s.isEmpty, !all.contains(s) { all.append(s) } }
+    return all
+}
 private struct Dishes: View {
     @ObservedObject var m: Store
     let open: (Place) -> Void
+    @State private var find = ""
     var body: some View {
         let dishes = m.shop?.items ?? []
-        ScrollViewReader { page in
+        // Searching a short menu takes longer than looking at it.
+        if dishes.count > 8 { list(dishes).searchable(text:$find,prompt:"Search your menu") } else { list(dishes) }
+    }
+    private func list(_ dishes: [Dish]) -> some View {
+        let word = dishes.count > 8 ? find.trimmingCharacters(in:.whitespaces) : ""
+        let found = word.isEmpty ? dishes : dishes.filter { d in [d.name,d.detail,d.section ?? ""].contains { $0.localizedStandardContains(word) } }
+        let names = parts(found)
+        return ScrollViewReader { page in
             ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:320),spacing:32)],spacing:0) {
-                    if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
-                    ForEach(dishes) { d in
-                        let sold = d.sold == true
-                        VStack(spacing:0) {
-                            if d.id != dishes.first?.id { Divider() }
-                            HStack(spacing:12) {
-                                Button { open(.dish(d.id)) } label: {
-                                    HStack(spacing:12) {
-                                        Photo(id:d.art).frame(width:64,height:64).clipShape(soft).opacity(sold ? 0.45 : 1)
-                                        VStack(alignment:.leading,spacing:2) {
-                                            Text(d.name).font(.strong)
-                                            Text(rm(d.price)+some(d.sizes,"size")+some(d.extras,"extra")).font(.subheadline).foregroundStyle(Color.muted)
-                                            if sold { Text("Sold out").font(.label).foregroundStyle(Color.danger).transition(.opacity) }
-                                        }.multilineTextAlignment(.leading)
-                                        Spacer(minLength:0)
-                                    }.padding(.vertical,12)
-                                }.buttonStyle(Press()).accessibilityHint("Edit")
-                                Toggle(d.name+" is available",isOn:.init(get:{ !sold },set:{ m.sold(d,!$0) })).labelsHidden().tint(Color.good).disabled(m.busy)
-                            }.animation(Motion.fade,value:sold)
-                        }.transition(.opacity)
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:320),spacing:32)],alignment:.leading,spacing:0) {
+                    ForEach(names+[""],id:\.self) { name in
+                        let some = found.filter { ($0.section ?? "") == name }
+                        if !some.isEmpty {
+                            Section { ForEach(some) { row($0,first:$0.id == some.first?.id) } } header: {
+                                if !names.isEmpty { Subhead(name.isEmpty ? "No section" : name).frame(maxWidth:.infinity,alignment:.leading).padding(.top,20).padding(.bottom,4) }
+                            }
+                        }
                     }
-                }.padding(.horizontal,16).padding(.bottom,24).animation(Motion.move,value:dishes.map(\.id))
+                }.padding(.horizontal,16).padding(.bottom,24).animation(Motion.move,value:found.map { $0.id+($0.section ?? "") })
+                if m.shop == nil { Pending(m:m).padding(.horizontal,16) }
+                else if dishes.isEmpty { Notice(art:"menu-empty",title:"No dishes yet",detail:"Customers see each dish as soon as you add it.") }
+                else if found.isEmpty { Notice(art:"search-empty",title:"No dish called “\(word)”",detail:"Check the spelling, or add it with the plus at the top.") }
             }
             // Bring a new dish into view.
             .onChange(of:m.saved) { _,id in if let id, dishes.contains(where:{ $0.id == id }) { withAnimation(Motion.move) { page.scrollTo(id) } } }
         }
+        .scrollDismissesKeyboard(.immediately)
         .background(Color.surface.ignoresSafeArea())
         .safeAreaInset(edge:.bottom) { if m.error != nil { Problem(error:m.error).padding(16).background(Color.surface) } }
         .navigationTitle("Menu")
-        .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { m.draft = Draft(); open(.draft) } label: { Label("Add a dish",systemImage:"plus") } } }
+        .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { m.draft = Draft(); open(.draft) } label: { Label("Add a dish",systemImage:"plus") }.disabled(m.shop == nil) } }
+    }
+    private func row(_ d: Dish,first: Bool) -> some View {
+        let sold = d.sold == true
+        return VStack(spacing:0) {
+            if !first { Divider() }
+            HStack(spacing:12) {
+                Button { open(.dish(d.id)) } label: {
+                    HStack(spacing:12) {
+                        Photo(id:d.art).frame(width:64,height:64).clipShape(soft).opacity(sold ? 0.45 : 1)
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(d.name).font(.strong)
+                            Text(rm(d.price)+some(d.sizes,"size")+some(d.extras,"extra")).font(.subheadline).foregroundStyle(Color.muted)
+                            if sold { Text("Sold out").font(.label).foregroundStyle(Color.danger).transition(.opacity) }
+                        }.multilineTextAlignment(.leading)
+                        Spacer(minLength:0)
+                    }.padding(.vertical,12)
+                }.buttonStyle(Press()).accessibilityHint("Edit")
+                Toggle(d.name+" is available",isOn:.init(get:{ !sold },set:{ m.sold(d,!$0) })).labelsHidden().tint(Color.good).disabled(m.busy)
+            }.animation(Motion.fade,value:sold)
+        }.transition(.opacity)
     }
 }
-private struct Switch: View {
+struct Switch: View {
     let title: String
     var detail: String? = nil
     let on: Bool
@@ -435,7 +455,7 @@ private struct DishPage: View {
                 Divider()
                 Switch(title:"Vegetarian",detail:"No meat, poultry or seafood",on:d.veg == true,enabled:!m.busy) { m.veg(d,$0) }
                 Divider()
-                Item(icon:"pencil",title:"Name, description and photo") { m.draft = Draft(d); open(.draft) }
+                Item(icon:"pencil",title:"Name, photo and section",detail:d.section.flatMap { $0.isEmpty ? nil : "In "+$0 } ?? "In no section") { m.draft = Draft(d); open(.draft) }
                 Divider()
                 Item(icon:"banknote",title:"Price",end:rm(d.price)) { price = true }
                 Divider()
@@ -479,11 +499,20 @@ private struct NewDish: View {
             }.buttonStyle(Press())
             Entry(label:"Name",text:part(\.name,""),most:60)
             Entry(label:"Description (optional)",text:part(\.detail,""),lines:4,most:200)
+            VStack(alignment:.leading,spacing:4) {
+                Entry(label:"Section (optional), for example Drinks",text:part(\.section,""),most:30)
+                let names = parts(m.shop?.items ?? []), now = m.draft?.section ?? ""
+                if !names.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing:8) { ForEach(names,id:\.self) { name in Chip(label:name,on:now == name) { m.draft?.section = now == name ? "" : name } } }
+                    }.scrollIndicators(.hidden)
+                }
+            }
             if old == nil { Sen(label:"Price, for example 1250 for RM 12.50",sen:part(\.sen,0)) }
         } controls: {
             let d = m.draft, named = d?.name.trimmingCharacters(in:.whitespaces).isEmpty == false
             Problem(error:m.error)
-            if let d, let old = d.old { Big(label:"Save",enabled:named && (d.photo != nil || d.name != old.name || d.detail != old.detail),busy:m.busy) { m.edit(d) } }
+            if let d, let old = d.old { Big(label:"Save",enabled:named && (d.photo != nil || d.name != old.name || d.detail != old.detail || d.section != old.section ?? ""),busy:m.busy) { m.edit(d) } }
             else { Big(label:"Add to menu",enabled:d?.photo != nil && named && (d?.sen ?? 0) > 0,busy:m.busy) { if let d { m.add(d) } } }
         }
         .navigationTitle(old == nil ? "New dish" : "Edit dish")
@@ -561,42 +590,14 @@ private struct Price: View {
 }
 
 // MARK: Shop
-private struct Settings: View {
-    @ObservedObject var m: Store
-    let open: (Place) -> Void
-    var body: some View {
-        let shop = m.shop, today = (Calendar.current.component(.weekday,from:.now)+5)%7
-        let halal = shop?.claim?.refused == true ? "Not confirmed" : shop?.claim != nil ? "Being checked"
-            : shop?.halal.map { $0.until < Date().formatted(Certificate.plain) ? "Expired" : "Until "+$0.day } ?? "Not added"
-        Page {
-            VStack(spacing:0) {
-                Item(icon:"chart.bar.fill",title:"Sales",detail:"Today and this week") { open(.sales) }
-                Divider()
-                Item(icon:"clock.arrow.circlepath",title:"Past orders",detail:"Finished, declined and cancelled") { open(.past) }
-            }
-            VStack(alignment:.leading,spacing:0) {
-                Subhead("What customers see").padding(.top,8)
-                Item(icon:"camera.fill",title:"Shop photo",detail:"The big picture on your page") { open(.cover) }
-                Divider()
-                Item(icon:"clock.fill",title:"Opening hours",detail:shop?.hours.map { "Today: "+span($0[today]) } ?? "Not set") {
-                    m.hours = shop?.hours ?? Array(repeating:["10:00","22:00"],count:7); open(.hours)
-                }
-                Divider()
-                Item(icon:"phone.fill",title:"Phone number",detail:shop?.phone.flatMap { $0.isEmpty ? nil : $0 } ?? "Not set") { open(.phone) }
-                Divider()
-                Item(icon:"checkmark.seal.fill",title:"Halal certificate",detail:halal) { open(.halal) }
-            }
-            Divider()
-            Item(icon:"rectangle.portrait.and.arrow.right",title:"Sign out") { if !m.busy { m.signOut() } }
-        }.navigationTitle("Your shop")
-    }
-}
 private struct Sales: View {
     @ObservedObject var m: Store
+    let statements: () -> Void
     var body: some View {
         Page {
             Text("What customers paid for completed orders, including delivery.").foregroundStyle(Color.muted)
-            Takings(week:m.sales,offline:m.offline,unit:"order",art:"sales-empty",hint:"An order counts once it’s handed over.")
+            if m.sales == nil, let error = m.uncounted { Failed(error:error) { Task { await m.count() } } }
+            else { Takings(week:m.sales,offline:false,unit:"order",art:"sales-empty",hint:"An order counts once it’s handed over.") }
             if let week = m.sales, week.contains(where:{ $0.food ?? 0 > 0 }) {
                 let food = week.compactMap(\.food).reduce(0,+), cut = week.compactMap(\.commission).reduce(0,+)
                 VStack(alignment:.leading,spacing:12) {
@@ -607,10 +608,11 @@ private struct Sales: View {
                     Text("Worked out on your menu prices, before discounts. Nothing is charged yet.").font(.small).foregroundStyle(Color.muted)
                 }.panel()
             }
+            Item(icon:"doc.text.fill",title:"Weekly statements",detail:"What Foodify owes you, week by week",tap:statements)
         }
         .navigationTitle("Sales")
         // A finished order leaves the board, so count again then, and each minute so the day can change.
-        .task(id:m.tickets) { while !Task.isCancelled { await m.count(); try? await Task.sleep(for:.seconds(60)) } }
+        .task(id:m.past.map(\.id)) { while !Task.isCancelled { await m.count(); try? await Task.sleep(for:.seconds(60)) } }
     }
 }
 private struct Past: View {
@@ -621,15 +623,14 @@ private struct Past: View {
             LazyVStack(alignment:.leading,spacing:12) {
                 if list.isEmpty {
                     if m.loaded { Notice(art:"orders-empty",title:"No past orders yet",detail:"Orders move here once they’re handed over or declined.") }
-                    else if m.offline { Notice(art:"no-connection",title:"No connection",detail:"Past orders will show when you’re back online.") }
-                    else { Text("Getting your orders…").foregroundStyle(Color.muted) }
+                    else { Pending(m:m) }
                 }
                 ForEach(list.keys.sorted(by:>),id:\.self) { d in
                     Subhead(named(d,weekday:true)).padding(.top,8)
                     ForEach(list[d] ?? []) { t in
                         Slip(m:m,t:t) { Text(clock(t.placed)).foregroundStyle(Color.muted) } content: {
-                            if t.status == "Completed" { Mark(text:"Completed  ·  "+rm(t.total),good:true) }
-                            else { Mark(text:t.reason.map { "Declined  ·  "+$0 } ?? "Cancelled",good:false) }
+                            if t.status == "Completed" { Mark(text:"Completed  ·  "+rm(t.total)+(t.owed == 0 ? " paid online" : " in cash"),good:true) }
+                            else { Mark(text:t.ended,good:false) }
                             if let rider = t.riderName { Text("Delivered by "+rider).foregroundStyle(Color.muted) }
                             if let stars = t.rating, stars > 0 {
                                 HStack(spacing:4) { Image(systemName:"star.fill"); Text("\(stars) from the customer") }.accessibilityElement(children:.ignore).accessibilityLabel("\(stars) out of 5 stars from the customer")
@@ -647,13 +648,14 @@ private struct Cover: View {
     @ObservedObject var m: Store
     @State private var pick: PhotosPickerItem?
     var body: some View {
+        let change = m.cover == nil ? "Change photo" : "Choose another"
         Page {
             Title(title:"Shop photo",detail:m.cover == nil ? "The big picture on the home screen and your page." : "Customers don’t see this one yet.")
             Chosen(new:m.cover,old:m.shop?.art)
         } controls: {
             Problem(error:m.error)
             if let new = m.cover { Big(label:"Use this photo",busy:m.busy) { m.cover(new) } }
-            PhotosPicker(selection:$pick,matching:.images) { Quiet.face(m.cover == nil ? "Change photo" : "Choose another","camera.fill") }.buttonStyle(Press()).disabled(m.busy)
+            PhotosPicker(selection:$pick,matching:.images) { Quiet.face(change,"camera.fill") }.buttonStyle(Press()).disabled(m.busy)
         }
         .task(id:pick) {
             guard let chosen = pick else { return }
@@ -675,7 +677,7 @@ private struct Phone: View {
         }.onChange(of:m.shop?.phone,initial:true) { text = m.shop?.phone ?? "" }
     }
 }
-private struct Week: View {
+private struct Hours: View {
     @ObservedObject var m: Store
     /// The time as a date, which is what the picker works with.
     private func time(_ n: Int,_ k: Int) -> Binding<Date> {

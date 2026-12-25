@@ -12,14 +12,16 @@ struct LiveMap: View {
     var step: Double? = nil
     /// The food is on its way, so what is left of the line matters more than the shop.
     var going = false
+    /// Roughly where the door is, for someone who may not see it yet. A wide circle, never a point.
+    var area: [Double]? = nil
     /// Space covered by a sheet or buttons, which the pins stay clear of.
     var inset = EdgeInsets()
     /// A still picture inside a card lets the page scroll under the finger.
     var still = false
     @State private var following = true
     var body: some View {
-        Streets(trip:.init(from:from,to:to,rider:rider,path:path ?? [],step:step,road:road == true,walks:walks,going:going),inset:inset,still:still,following:$following)
-            .accessibilityElement(children:.ignore).accessibilityLabel(from == nil && to != nil ? "Map of your door" : "Map of this delivery")
+        Streets(trip:.init(from:from,to:to,rider:rider,path:path ?? [],step:step,road:road == true,walks:walks,going:going,area:area),inset:inset,still:still,following:$following)
+            .accessibilityElement(children:.ignore).accessibilityLabel(from == nil && to != nil ? "Map of your door" : area != nil ? "Map of this delivery. A shaded circle shows the rough area of the door." : "Map of this delivery")
             .background(Color.fill)
             .overlay(alignment:.bottom) {
                 HStack(alignment:.bottom) {
@@ -32,7 +34,7 @@ struct LiveMap: View {
                 }.padding(.horizontal,12).padding(.vertical,8).padding(inset).animation(Motion.quick,value:following)
             }
             // Somewhere new to go is worth moving the map for.
-            .onChange(of:[from,to]) { following = true }.onChange(of:going) { following = true }
+            .onChange(of:[from,to,area]) { following = true }.onChange(of:going) { following = true }
     }
 }
 
@@ -41,7 +43,7 @@ private struct Credits: View {
     var body: some View {
         Button { open(URL(string:"https://www.openstreetmap.org/copyright")!) } label: {
             // Fixed size: a credit has to be there, not to be read with every order.
-            Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap").font(.system(size:10)).multilineTextAlignment(.leading).foregroundStyle(Color.muted)
+            Text("OpenFreeMap © OpenMapTiles\nData from OpenStreetMap").font(.system(size:11)).multilineTextAlignment(.leading).foregroundStyle(Color.muted)
                 .padding(.horizontal,4).background(Color.surface.opacity(0.7),in:RoundedRectangle(cornerRadius:4))
         }.buttonStyle(.plain).accessibilityHint("Map credits")
     }
@@ -135,12 +137,19 @@ private struct Route: Equatable {
     let path: [[Double]]
     let step: Double?
     let road, walks, going: Bool
+    let area: [Double]?
     /// Where the rider is, on the line if we know how far along they are.
     var place: [Double]? { step != nil && !path.isEmpty ? path.at(step!) : rider }
     /// The next leg: what has to stay in view.
     var leg: [[Double]] {
-        if let place, let next = going ? to : from { return [place,next] }
-        return [from,to,place].compactMap { $0 }+path
+        if let place, let next = going ? to : from { return [place,next]+rim }
+        return [from,to,place].compactMap { $0 }+path+rim
+    }
+    /// The edge of the area, about 700 m around its middle.
+    var rim: [[Double]] {
+        guard let area else { return [] }
+        let r = 700/111_195.0
+        return (0..<64).map { let a = Double($0)/32 * .pi; return [area[0]+r*sin(a),area[1]+r*cos(a)/cos(area[0] * .pi/180)] }
     }
 }
 private func mix(_ a: [Double],_ b: [Double],_ t: Double) -> [Double] { [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t] }
@@ -230,10 +239,10 @@ private final class Canvas: MLNMapView {
     // MARK: Drawing
     func mapView(_ map: MLNMapView,didFinishLoading style: MLNStyle) {
         let ink = UIColor(dark ? Color(hex:0xF5F4F2) : Color(hex:0x1A1917)), paper = UIColor(dark ? Color(hex:0x141312) : .white)
-        for id in ["passed","arc","road","shop","home","rider"] where style.source(withIdentifier:id) == nil { style.addSource(MLNShapeSource(identifier:id,shape:nil)) }
+        for id in ["area","passed","arc","road","shop","home","rider"] where style.source(withIdentifier:id) == nil { style.addSource(MLNShapeSource(identifier:id,shape:nil)) }
         style.setImage(pin("storefront.fill",paper,ink,ink,34),forName:"shop")
         style.setImage(pin("house.fill",ink,paper,paper,34),forName:"home")
-        style.setImage(pin(trip?.walks == true ? "figure.walk" : "scooter",UIColor(Color.mango),UIColor(Color.onMango),.white,44),forName:"rider")
+        style.setImage(pin(trip?.walks == true ? "figure.walk" : bike,UIColor(Color.mango),UIColor(Color.onMango),.white,44),forName:"rider")
         func line(_ id: String,_ source: String,_ color: UIColor,_ width: Double,_ more: (MLNLineStyleLayer) -> Void = { _ in }) {
             let l = MLNLineStyleLayer(identifier:"foodify-"+id,source:style.source(withIdentifier:source)!)
             l.lineColor = NSExpression(forConstantValue:color); l.lineWidth = NSExpression(forConstantValue:width)
@@ -242,6 +251,10 @@ private final class Canvas: MLNMapView {
             // Under the street names, so they stay readable.
             if let names = style.layer(withIdentifier:"street-name") { style.insertLayer(l,below:names) } else { style.addLayer(l) }
         }
+        let shade = MLNFillStyleLayer(identifier:"foodify-area",source:style.source(withIdentifier:"area")!)
+        shade.fillColor = NSExpression(forConstantValue:ink); shade.fillOpacity = NSExpression(forConstantValue:0.14)
+        if let names = style.layer(withIdentifier:"street-name") { style.insertLayer(shade,below:names) } else { style.addLayer(shade) }
+        line("rim","area",ink,1.5) { $0.lineOpacity = NSExpression(forConstantValue:0.5) }
         line("passed","passed",ink,5) { $0.lineOpacity = NSExpression(forConstantValue:0.25) }
         line("edge","road",paper,9)
         line("road","road",ink,5)
@@ -279,6 +292,8 @@ private final class Canvas: MLNMapView {
     private func draw() {
         guard let trip, map?.style?.source(withIdentifier:"rider") != nil else { return }
         put("shop",[trip.from].compactMap { $0 }); put("home",[trip.to].compactMap { $0 })
+        let rim = trip.rim.map(\.spot)
+        (map?.style?.source(withIdentifier:"area") as? MLNShapeSource)?.shape = rim.isEmpty ? nil : MLNPolygonFeature(coordinates:rim,count:UInt(rim.count))
         if drawn < 1 && drawing == nil { drawing = CACurrentMediaTime()+0.2 }
         tick()
         if start != nil || drawn < 1 {

@@ -3,7 +3,7 @@ import ImageIO
 
 struct Desk: Codable { let admin: Bool; let shop: String }
 /// An order as the kitchen sees it.
-struct Ticket: Codable, Identifiable, Equatable {
+struct Ticket: Codable, Identifiable {
     let id, status, summary, created: String
     let total: Int
     let pickup: Bool
@@ -22,12 +22,27 @@ struct Ticket: Codable, Identifiable, Equatable {
     var mins: Int?, due: Double?
     /// The customer's stars, 0 without any, and why the shop declined it.
     var rating: Int?, reason: String?
+    /// How it is paid, the cash still to be handed over, and what went back to the customer.
+    var method: String?, cash: Int?, refund: Refund?
+    /// When a new order cancels itself.
+    var until: Double?
+    /// Leave it at the door. Nobody has taken it for a while. The rider is about to arrive, or can't finish.
+    var leave: Bool?, norider: Bool?, near: Bool?, problem: String?
     var number: String { "#"+id.prefix(8) }
+    /// Cash, on orders from before online payment too.
+    var owed: Int { cash ?? total }
+    /// The shop gives it to the customer, so the shop takes the cash.
+    var own: Bool { pickup || status == "On the way" && riderName == nil }
+    /// The rider is close and hasn't collected it yet.
+    var coming: Bool { near == true && riderName != nil && ["Preparing","Ready"].contains(status) }
+    static let reasons = ["Too busy right now","Something is sold out","Closing soon"]
+    /// How a cancelled order ended, for the list of past ones.
+    var ended: String { reason.map { (Self.reasons.contains($0) ? "Declined" : "Cancelled")+"  ·  "+$0 } ?? "Cancelled by the customer" }
     var placed: Double { (try? Date(created,strategy:.iso8601))?.timeIntervalSince1970 ?? 0 }
 }
 
 /// One line of a ticket.
-struct Cook: Codable, Equatable { let qty: Int, name: String, chosen: [String], note: String }
+struct Cook: Codable { let qty: Int, name: String, chosen: [String], note: String }
 /// A dish's sizes and extras while they are being changed. Each row keeps its id, so removing one cannot mix up the others.
 struct Options {
     struct Row: Identifiable { let id = UUID(); var choice = Choice(name:"",price:0) }
@@ -38,14 +53,13 @@ struct Options {
 
 /// A dish being written, or one being changed when it has old. The id stays the same until it is saved, so trying again cannot add it twice.
 struct Draft {
-    var id = UUID().uuidString, name = "", detail = "", sen = 0, photo: Data?, old: Dish?
+    var id = UUID().uuidString, name = "", detail = "", section = "", sen = 0, photo: Data?, old: Dish?
     init() {}
-    init(_ d: Dish) { id = d.id; name = d.name; detail = d.detail; old = d }
+    init(_ d: Dish) { id = d.id; name = d.name; detail = d.detail; section = d.section ?? ""; old = d }
 }
 
 @MainActor final class Store: ObservableObject {
-    // shortcut: the key sits in app preferences, move it to Keychain with phone sign-in (milestone step 5)
-    @Published private(set) var key: String { didSet { box.set(key,forKey:"key") } }
+    @Published private(set) var key: String { didSet { Vault.write(key) } }
     @Published private(set) var shop: Shop?
     @Published private(set) var tickets: [Ticket] = []
     /// This week from Monday to today, or null before the first answer.
@@ -75,6 +89,17 @@ struct Draft {
     @Published var cover: Data?
     /// Opening hours while they are being changed.
     @Published var hours: [[String]?]?
+    /// The key stopped working. Kept until the next sign-in, so whoever opens the app next also sees why it is signed out.
+    @Published private(set) var replaced: Bool { didSet { box.set(replaced,forKey:"replaced") } }
+    /// Orders that were cancelled while they were on the board, until someone has read it.
+    @Published private(set) var lost: [String] = []
+    func read() { lost = [] }
+    /// Counts riders who are about to arrive. Each one is told once.
+    @Published private(set) var arrivals = 0
+    private var told: Set<String> = []
+    /// Why the last update and the last count of the sales failed.
+    private(set) var trouble: Error = URLError(.unknown)
+    @Published private(set) var uncounted: Error?
     private let seed: [Shop]
     private let box: UserDefaults
     private var revision = 0
@@ -83,9 +108,9 @@ struct Draft {
 
     var fresh: [Ticket] { tickets.filter { $0.status == "Received" }.sorted { $0.placed < $1.placed } }
     var cooking: [Ticket] { tickets.filter { $0.status == "Preparing" }.sorted { ($0.due ?? $0.placed) < ($1.due ?? $1.placed) } }
-    /// Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected.
+    /// Packed orders, and those the shop is delivering itself. A rider's order leaves once it is collected, and is back if the rider needs help.
     var ready: [Ticket] {
-        tickets.filter { $0.status == "Ready" || $0.status == "On the way" && $0.riderName == nil }.sorted { $0.placed < $1.placed }
+        tickets.filter { $0.status == "Ready" || $0.status == "On the way" && ($0.riderName == nil || $0.problem != nil) }.sorted { $0.placed < $1.placed }
     }
 
     /// Finished, declined and cancelled orders, newest first.
@@ -96,7 +121,8 @@ struct Draft {
         self.box = box
         let data = Bundle.main.url(forResource:"menu",withExtension:"json").flatMap { try? Data(contentsOf:$0) }
         seed = (try? JSONDecoder().decode([Shop].self,from:data ?? Data())) ?? []
-        key = box.string(forKey:"key") ?? ""
+        key = Vault.read()
+        replaced = box.bool(forKey:"replaced")
         shop = seed.first { $0.id == box.string(forKey:"shop") }
     }
     private func fail(_ msg: String) { error = msg; fails += 1 }
@@ -113,14 +139,20 @@ struct Draft {
             if desk.admin { throw Rejected(error:"That is the admin key. Use the key for your shop.") }
             box.set(desk.shop,forKey:"shop")
             shop = seed.first { $0.id == desk.shop }
+            replaced = false
             key = entry
         }
     }
-    func signOut(_ why: String? = nil) {
+    /// Asks to join. The caller keeps one key for the form, so sending it again after a lost reply asks only once.
+    func apply(_ key: String,_ fields: [String:String],_ done: @escaping @MainActor () -> Void) {
+        act { [self] in _ = try await API(token:key).send("apply",body(fields)); done() }
+    }
+    func signOut() {
         revision += 1
         key = ""; draft = nil; options = nil; hours = nil; cover = nil; sales = nil; tickets = []; loaded = false; seen = ""; offline = false
+        lost = []; told = []; uncounted = nil
         box.removeObject(forKey:"shop")
-        error = why
+        error = nil
     }
     func open(_ on: Bool) {
         act { [self] in shop = try await api.request("menu",body(["shop":shop?.id ?? "","closed":!on])) }
@@ -137,12 +169,17 @@ struct Draft {
         change(o.dish,["item":o.dish,"sizes":plain(o.sizes),"extras":plain(o.extras)])
     }
     func remove(_ d: Dish) { change(nil,["remove":d.id]) }
+    /// Typed in other capitals it is still the section the menu already has.
+    private func section(_ d: Draft) -> String {
+        let name = d.section.split(whereSeparator:\.isWhitespace).joined(separator:" ")
+        return shop?.items.compactMap(\.section).first { $0.localizedCaseInsensitiveCompare(name) == .orderedSame } ?? name
+    }
     func add(_ d: Draft) {
-        change(d.id,["add":["id":d.id,"name":d.name,"detail":d.detail,"price":d.sen,"photo":d.photo?.base64EncodedString() ?? ""]])
+        change(d.id,["add":["id":d.id,"name":d.name,"detail":d.detail,"section":section(d),"price":d.sen,"photo":d.photo?.base64EncodedString() ?? ""]])
     }
     /// Saves the words, and the photo only if a new one was chosen.
     func edit(_ d: Draft) {
-        var fields = ["item":d.id,"name":d.name,"detail":d.detail]
+        var fields = ["item":d.id,"name":d.name,"detail":d.detail,"section":section(d)]
         fields["photo"] = d.photo?.base64EncodedString()
         change(d.id,fields)
     }
@@ -196,14 +233,31 @@ struct Draft {
     /// Keeps the last answer when this one fails. The board already says when there is no connection.
     func count() async {
         let mine = key
-        if let week: [DayTotal] = try? await api.request("sales"), key == mine { sales = week }
+        do {
+            let week: [DayTotal] = try await api.request("sales")
+            if key == mine { sales = week; uncounted = nil }
+        } catch { if key == mine && !Task.isCancelled { uncounted = error } }
     }
+    func again() { offline = false; Task { await refresh() } }
     /// Keeps the board live while the app is on screen.
     func watch() async {
         while !Task.isCancelled {
             await refresh(wait:true)
             try? await Task.sleep(for:.milliseconds(offline ? 5000 : 300))
         }
+    }
+    /// Says why an order left the board, and when a rider is about to arrive.
+    private func notice(_ now: [Ticket]) {
+        for t in now where t.status == "Cancelled" {
+            guard let old = tickets.first(where:{ $0.id == t.id }), old.status != "Cancelled" else { continue }
+            if let why = t.reason {
+                // Declined on another of the shop's devices.
+                if Ticket.reasons.contains(why) { continue }
+                lost.append(old.until.map { $0 <= Date().timeIntervalSince1970+5 } == true
+                    ? "Nobody answered \(t.number) in time, so it was cancelled. The customer has been told." : "Foodify cancelled \(t.number). \(why)")
+            } else { lost.append("The customer cancelled \(t.number).") }
+        }
+        for t in now where t.coming && told.insert(t.id+(t.riderName ?? "")).inserted { arrivals += 1 }
     }
     private func refresh(wait: Bool = false) async {
         revision += 1
@@ -213,7 +267,7 @@ struct Draft {
             let desk: Desk
             do { desk = try await api.request("staff") }
             catch is Rejected {
-                if start == revision { signOut("Your shop key was replaced. Sign in with the new one.") }
+                if start == revision { signOut(); replaced = true }
                 return
             }
             let menu: [Shop] = try await api.request("menu")
@@ -223,12 +277,16 @@ struct Draft {
             let room = asked
             let next = try await api.send("orders/\(room)",seen:wait ? seen : "")
             guard start == revision else { return }
-            tickets = try JSONDecoder().decode([Ticket].self,from:next.data)
+            let now = try JSONDecoder().decode([Ticket].self,from:next.data)
+            notice(now)
+            tickets = now
+            // The board needs the room. Past orders has the rest.
+            if lost.count > 3 { lost = lost.suffix(3) }
             seen = next.tag
             given = room
             loaded = true
         } catch {
-            if !Task.isCancelled && start == revision { offline = true }
+            if !Task.isCancelled && start == revision { trouble = error; offline = true }
         }
     }
 }

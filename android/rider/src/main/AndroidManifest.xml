@@ -5,8 +5,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Lets Android 16 keep a running delivery at the top. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
-    <application android:name=".RiderApp" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:label="Foodify Rider" android:theme="@style/Theme.Foodify">
+    <application android:name=".RiderApp" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:label="Foodify Rider" android:theme="@style/Theme.Foodify" android:enableOnBackInvokedCallback="true">
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -14,5 +16,8 @@
             </intent-filter>
         </activity>
         <service android:name=".ShiftService" android:exported="false" android:foregroundServiceType="location"/>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="my.foodify.rider.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files"/>
+        </provider>
     </application>
 </manifest>

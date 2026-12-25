@@ -1,13 +1,16 @@
 import SwiftUI
 import ImageIO
 
+/// A motorbike, as riders here use. Before iOS 18 the closest symbol is a scooter.
+let bike = if #available(iOS 18.0,*) { "moped.fill" } else { "scooter" }
+
 /// Someone else on an order: buyer, staff or rider. The phone is empty once the order ends.
 struct Person: Identifiable, Equatable {
     let who, name, phone: String
     var walks = false
     var id: String { who }
     var role: String { who == "rider" ? walks ? "Delivers on foot" : "Rider" : who == "staff" ? "Restaurant" : "Customer" }
-    var icon: String { who == "rider" ? walks ? "figure.walk" : "scooter" : who == "staff" ? "storefront.fill" : "person.fill" }
+    var icon: String { who == "rider" ? walks ? "figure.walk" : bike : who == "staff" ? "storefront.fill" : "person.fill" }
 }
 struct Said: Codable, Identifiable, Equatable { let id, who, text: String; let at: Double }
 
@@ -15,8 +18,7 @@ private extension API {
     /// Runs one request and gives back what went wrong, or nil.
     func attempt(_ path: String,_ fields: [String:Any]) async -> String? {
         do { _ = try await send(path,try JSONSerialization.data(withJSONObject:fields)); return nil }
-        catch let no as Rejected { return no.error }
-        catch { return "Couldn’t reach Foodify. Check your signal and try again." }
+        catch { return error.words }
     }
 }
 
@@ -59,13 +61,13 @@ struct Together: View {
             // One chat for everyone on the order.
             if live { Quiet(label:messages > read ? "Chat · \(messages-read) new" : "Chat",icon:"bubble.left.fill") { chat = true } }
             if problem != nil { Problem(error:problem) }
-            Item(icon:"flag",title:"Report a problem") { report = true }
+            Item(icon:"flag",title:reporting(me)) { report = true }
         }
         .frame(maxWidth:.infinity,alignment:.leading)
         .onChange(of:live) { _,on in if !on { chat = false } }
         .onChange(of:[chat ? 1 : 0,messages]) { if chat { read = messages } }
         .sheet(isPresented:$chat) { Chat(api:api,id:id,me:me,people:people) }
-        .sheet(isPresented:$report) { Report(api:api,id:id,people:people) }
+        .sheet(isPresented:$report) { Report(api:api,id:id,title:reporting(me),people:people) }
     }
     private func stars(_ p: Person) -> Int { given[p.who] ?? rated[p.who] ?? 0 }
     private func rate(_ p: Person,_ n: Int) {
@@ -77,7 +79,8 @@ struct Together: View {
     }
 }
 
-private struct Chat: View {
+/// The chat of an order. It closes when the order ends.
+struct Chat: View {
     let api: API
     let id, me: String
     let people: [Person]
@@ -148,9 +151,11 @@ private struct Chat: View {
     }
 }
 
+/// A rider has another button for problems with the delivery itself.
+private func reporting(_ me: String) -> String { me == "rider" ? "Report someone" : "Report a problem" }
 private struct Report: View {
     let api: API
-    let id: String
+    let id, title: String
     let people: [Person]
     @State private var who = ""
     @State private var text = ""
@@ -160,7 +165,7 @@ private struct Report: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         Page {
-            Title(title:sent ? "Report sent" : "Report a problem",
+            Title(title:sent ? "Report sent" : title,
                   detail:sent ? "Foodify will look into it. In danger, call 999." : "Only Foodify sees this. In danger, call 999.").padding(.top,16)
             if !sent {
                 VStack(spacing:0) { ForEach(people) { p in Option(name:p.name,on:who == p.who,one:true) { who = p.who } } }
@@ -180,7 +185,8 @@ private struct Report: View {
             }
         }
         .app().onAppear { if who.isEmpty { who = people.first?.who ?? "" } }
-        .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+        // A swipe doesn't throw away what was written. Cancel does.
+        .interactiveDismissDisabled(!text.isEmpty && !sent).presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
     }
 }
 /// One of a list to pick from: just one of them, or any.
@@ -198,7 +204,7 @@ struct Option: View {
                 Spacer(minLength:0)
                 Text(price)
             }.frame(minHeight:50).contentShape(Rectangle())
-        }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : []).sensoryFeedback(.selection,trigger:on)
+        }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : []).sensoryFeedback(trigger:on) { _,now in one && !now ? nil : .selection }
     }
 }
 

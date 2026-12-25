@@ -9,6 +9,8 @@ struct Dish: Codable, Identifiable {
     /// Its photo. The first one shares the dish's id, and each change gets a new one.
     var art: String { photo ?? id }
     var sizes: [Choice]? = nil, extras: [Choice]? = nil
+    /// The part of the menu it is in. Empty is none.
+    var section: String? = nil
     var custom: Bool { sizes?.isEmpty == false || extras?.isEmpty == false }
     /// The least it can cost.
     var from: Int { price + (sizes?.map(\.price).min() ?? 0) }
@@ -108,6 +110,16 @@ struct Order: Codable, Identifiable {
     let total, rating: Int
     let pickup: Bool
     var picks: [String:Pick]? = nil
+    /// What makes up the total, in sen. Nil on orders from before receipts.
+    var food: Int? = nil, fee: Int? = nil, discount: Int? = nil
+    /// How it is paid: cash, or a `Method` id. Until an online payment arrives the status is Unpaid and the shop can't see it.
+    var method: String? = nil, paid: Bool? = nil, refund: Refund? = nil
+    /// When an Unpaid order closes, or a Received one the shop hasn't answered. In seconds since 1970.
+    var until: Double? = nil
+    /// Leave it at the door, which a photo then proves. The photo is at GET /proof/id.
+    var leave: Bool? = nil, proof: Bool? = nil
+    /// The rider is about to arrive, or can't finish: unreachable, breakdown or accident.
+    var near: Bool? = nil, problem: String? = nil
     var riderName: String? = nil, riderKind: String? = nil, riderPhone: String? = nil, shopPhone: String? = nil
     /// Stars this customer gave, by who got them, and how many chat messages there are.
     var rated: [String:Int]? = nil, messages: Int? = nil
@@ -124,6 +136,16 @@ struct Order: Codable, Identifiable {
     var active: Bool { status != "Completed" && status != "Cancelled" }
     var placed: String { (try? Date(created,strategy:.iso8601)).map { named($0)+", "+clock($0.timeIntervalSince1970) } ?? "" }
 }
+/// What goes back to the customer, and whether we have sent it.
+struct Refund: Codable { let sen: Int, done: Bool }
+/// A way to pay, from GET /methods.
+struct Method: Codable, Identifiable { let id, name: String; var detail: String? = nil }
+/// One week for a shop or a rider, from GET /weeks. Due is what Foodify owes them, or below zero what they owe.
+struct Week: Codable, Identifiable {
+    let week: String
+    var orders = 0, food = 0, commission = 0, fee = 0, pay = 0, cash = 0, due = 0, settled = false
+    var id: String { week }
+}
 /// Today, Yesterday or the date, with the year when it isn't this one.
 func named(_ d: Date,weekday: Bool = false) -> String {
     let c = Calendar.current
@@ -134,9 +156,13 @@ func named(_ d: Date,weekday: Bool = false) -> String {
     return d.formatted(c.isDate(d,equalTo:Date(),toGranularity:.year) ? plain : plain.year())
 }
 func clock(_ due: Double) -> String { Date(timeIntervalSince1970:due).formatted(date:.omitted,time:.shortened) }
-func rm(_ value: Int) -> String { String(format: "RM %.2f", Double(value)/100) }
+func rm(_ value: Int) -> String { (value < 0 ? "−" : "")+String(format: "RM %.2f", Double(abs(value))/100) }
 
 struct Rejected: Error, Decodable { let error: String }
+extension Error {
+    /// What to show someone when a request fails.
+    var words: String { (self as? Rejected)?.error ?? "Couldn’t reach Foodify. Check your signal and try again." }
+}
 
 /// Calls the Foodify service as whoever holds the token: a customer, shop or rider.
 struct API {

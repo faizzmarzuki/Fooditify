@@ -21,9 +21,13 @@ extension Page where C == EmptyView {
 struct Dock<C: View>: View {
     @ViewBuilder let controls: C
     var body: some View {
-        VStack(spacing:8) { controls }.padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:650).frame(maxWidth:.infinity)
+        VStack(spacing:8) { controls }.bar().padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:650).frame(maxWidth:.infinity)
             .background(Color.surface.ignoresSafeArea(edges:.bottom)).overlay(alignment:.top) { Color.line.frame(height:1) }
     }
+}
+extension View {
+    /// Like the system's own bars, one at the foot of a page stops growing before it covers the page.
+    func bar() -> some View { dynamicTypeSize(...DynamicTypeSize.accessibility1) }
 }
 struct Heading: View {
     let text: String
@@ -83,7 +87,8 @@ struct Offline: View {
         Button { tap?() } label: {
             Text(text).font(.label).multilineTextAlignment(.center).foregroundStyle(Color.surface)
                 .padding(.horizontal,16).padding(.vertical,10).frame(maxWidth:.infinity).background(Color.ink.ignoresSafeArea(edges:.top))
-        }.buttonStyle(.plain).allowsHitTesting(tap != nil).transition(Motion.calm ? .opacity : .move(edge:.top))
+        }.buttonStyle(.plain).allowsHitTesting(tap != nil).accessibilityRemoveTraits(tap == nil ? .isButton : [])
+            .onAppear { AccessibilityNotification.Announcement(text).post() }.transition(Motion.calm ? .opacity : .move(edge:.top))
     }
 }
 /// The one main thing to do. The amount rolls when it changes.
@@ -151,12 +156,20 @@ struct Tool: View {
     var floats = false
     var tint = Color.ink
     let tap: () -> Void
+    @ScaledMetric private var scaled = 48.0
     var body: some View {
+        // Grows with the text, until it would crowd what is beside it.
+        let side = min(max(scaled,48),72)
         Button(action:tap) {
-            Image(systemName:icon).font(.system(size:18,weight:.semibold)).contentTransition(.symbolEffect(.replace)).foregroundStyle(tint)
-                .frame(width:48,height:48).background(floats ? Color.surface : .fill,in:Circle())
-                .shadow(color:.black.opacity(floats ? 0.18 : 0),radius:4,y:2)
+            disc(Image(systemName:icon).font(.system(size:side*0.375,weight:.semibold)).contentTransition(.symbolEffect(.replace)).foregroundStyle(tint)
+                .frame(width:side,height:side))
         }.buttonStyle(Press()).accessibilityLabel(label)
+    }
+    @ViewBuilder private func disc<V: View>(_ mark: V) -> some View {
+        if !floats { mark.background(Color.fill,in:Circle()) }
+        // Tinted, because the icon keeps its colour over a dark photo or map.
+        else if #available(iOS 26.0,*) { mark.glassEffect(.regular.tint(Color.surface.opacity(0.7)),in:.circle) }
+        else { mark.background(Color.surface,in:Circle()).shadow(color:.black.opacity(0.18),radius:4,y:2) }
     }
 }
 /// One line of a list, with somewhere to go.
@@ -166,10 +179,11 @@ struct Item: View {
     var danger = false
     var end: String? = nil
     let tap: () -> Void
+    @ScaledMetric(relativeTo:.title3) private var wide = 26.0
     var body: some View {
         Button(action:tap) {
             HStack(spacing:16) {
-                Image(systemName:icon).font(.title3).frame(width:26).accessibilityHidden(true)
+                Image(systemName:icon).font(.title3).frame(width:wide).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:2) {
                     Text(title).font(.strong)
                     if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.muted) }
@@ -200,12 +214,20 @@ struct Entry: View {
     var keys = UIKeyboardType.default
     var lines = 1, most = 0
     var center = false
+    /// Stays in front of what is typed, such as +60.
+    var before = ""
+    /// What the phone may fill in by itself.
+    var content: UITextContentType? = nil
     @FocusState private var focus: Bool
     var body: some View {
         VStack(alignment:center ? .center : .leading,spacing:2) {
             if !text.isEmpty { Text(label).font(.caption).foregroundStyle(Color.muted).accessibilityHidden(true).transition(.opacity) }
-            TextField("",text:$text,prompt:Text(label).foregroundStyle(Color.muted),axis:lines > 1 ? .vertical : .horizontal).lineLimit(1...lines)
-                .font(font).multilineTextAlignment(center ? .center : .leading).keyboardType(keys).focused($focus).accessibilityLabel(label)
+            HStack(spacing:8) {
+                if !before.isEmpty { Text(before).accessibilityHidden(true) }
+                TextField("",text:$text,prompt:Text(label).foregroundStyle(Color.muted),axis:lines > 1 ? .vertical : .horizontal).lineLimit(1...lines)
+                    .multilineTextAlignment(center ? .center : .leading).keyboardType(keys).textContentType(content).focused($focus)
+                    .accessibilityLabel(before.isEmpty ? label : label+", after "+before)
+            }.font(font)
         }
         .padding(.horizontal,16).padding(.vertical,8).frame(maxWidth:.infinity,minHeight:58).background(Color.fill,in:soft)
         .overlay { soft.stroke(Color.ink,lineWidth:focus ? 2 : 0) }
@@ -225,7 +247,9 @@ struct Stars: View {
                     Image(systemName:n <= given ? "star.fill" : "star").font(.title2).foregroundStyle(n <= given ? Color.mango : .muted).frame(width:48,height:44)
                 }.buttonStyle(Press()).accessibilityLabel(label(n)).accessibilityAddTraits(n == given ? .isSelected : [])
             }
-        }.animation(Motion.fade,value:given).sensoryFeedback(.selection,trigger:given)
+        }
+        // Five have to fit across the screen.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2).animation(Motion.fade,value:given).sensoryFeedback(.selection,trigger:given)
     }
 }
 /// Where an order has got to. Each part fills once, when it is reached.
@@ -261,6 +285,37 @@ struct Notice: View {
         }.multilineTextAlignment(.center).padding(.vertical,24).frame(maxWidth:.infinity).accessibilityElement(children:.combine)
     }
 }
+/// Fills a page that could not load.
+struct Failed: View {
+    let error: Error
+    let again: () -> Void
+    var body: some View {
+        VStack(spacing:16) {
+            if error is URLError { Notice(art:"no-connection",title:"No connection",detail:"Check your signal and try again.") }
+            else { Notice(art:"something-wrong",title:"Something went wrong",detail:(error as? Rejected)?.error ?? "Try again in a moment.") }
+            Big(label:"Try again",tap:again)
+        }
+    }
+}
+/// Stands in for a list that is on its way, in the shape of its rows.
+struct Loading: View {
+    var rows = 5
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            ForEach(0..<rows,id:\.self) { n in
+                if n > 0 { Divider() }
+                VStack(alignment:.leading,spacing:6) {
+                    Text(n % 2 == 0 ? "The name of a row" : "A row with a longer name").font(.strong)
+                    Text("And a detail").font(.subheadline)
+                }.foregroundStyle(Color.muted).redacted(reason:.placeholder).padding(.vertical,12)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        // A slow breath says it is still working. With reduced motion it stays still.
+        .phaseAnimator(Motion.calm ? [1] : [1,0.5]) { $0.opacity($1) } animation: { _ in .easeInOut(duration:1) }
+        .accessibilityElement(children:.ignore).accessibilityLabel("Loading")
+    }
+}
 /// Two ends of a line, which stack when the text is large.
 struct Ends<A: View, B: View>: View {
     @ViewBuilder let start: A
@@ -292,7 +347,7 @@ struct Takings: View {
                 }.accessibilityElement(children:.combine)
                 if week.allSatisfy({ $0.orders == 0 }) { Notice(art:art,title:"No \(unit)s yet this week",detail:hint) } else { chart(week) }
             } else if offline { Notice(art:"no-connection",title:"No connection",detail:"Your totals will show when you’re back online.") }
-            else { Text("Adding it up…").foregroundStyle(Color.muted) }
+            else { Loading() }
         }.animation(Motion.move,value:week)
     }
     @ViewBuilder private func chart(_ week: [DayTotal]) -> some View {

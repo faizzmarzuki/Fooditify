@@ -28,7 +28,7 @@ import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.*
 import org.maplibre.geojson.Point
-import kotlin.math.ceil
+import kotlin.math.*
 
 private fun mix(a:List<Double>,b:List<Double>,t:Double)=listOf(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
 /** The place on a path at a point number plus part of the way to the next. */
@@ -41,6 +41,9 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
     else->FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(places.map { it.point })))
 })
 
+/** A ring about 700 m around a place. */
+private fun ring(mid:List<Double>)=(0..48).map { k-> val turn=k*PI/24;listOf(mid[0]+.0063*sin(turn),mid[1]+.0063*cos(turn)/cos(Math.toRadians(mid[0]))) }
+
 /**
  * Foodify's own map: the shop, the customer's door, whoever carries the food and the line between them. Places are [lat, lng].
  * The pins and the line are drawn on the phone, so they still show when the streets cannot load.
@@ -52,7 +55,9 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
     /** Space covered by a sheet or buttons, which the pins stay clear of. */
     inset:PaddingValues=PaddingValues(),
     /** A still picture inside a card lets the page scroll under the finger. */
-    still:Boolean=false){
+    still:Boolean=false,
+    /** Roughly where the door is, for someone who may not know the exact place yet. */
+    area:List<Double>?=null){
     val context=LocalContext.current
     val (view,map)=streets(!still)
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -88,18 +93,24 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
         }
     }
 
+    LaunchedEffect(style,area){
+        style?.getSourceAs<GeoJsonSource>("area")?.setGeoJson(FeatureCollection.fromFeatures(
+            listOfNotNull(area?.let { Feature.fromGeometry(Polygon.fromLngLats(listOf(ring(it).map { p-> p.point }))) })))
+    }
+
     // Keeps the next leg in view until someone moves the map, and again once they ask for it.
     val leg=if(going && place!=null && to!=null) listOf(place,to) else if(place!=null && from!=null) listOf(place,from) else listOfNotNull(from,to,place)+path
+    val seen=leg+area?.let(::ring).orEmpty()
     var framed by remember { mutableStateOf(false) }
     // Somewhere new to go is worth moving the map for.
-    LaunchedEffect(from,to,going){ following=true }
+    LaunchedEffect(from,to,going,area){ following=true }
     val density=LocalDensity.current
     val way=LocalLayoutDirection.current
-    LaunchedEffect(map,leg,size,following,inset){
+    LaunchedEffect(map,seen,size,following,inset){
         val m=map?:return@LaunchedEffect
-        if(leg.isEmpty() || size==IntSize.Zero || !following) return@LaunchedEffect
+        if(seen.isEmpty() || size==IntSize.Zero || !following) return@LaunchedEffect
         // A little around each place, so one place alone still shows its streets.
-        val around=LatLngBounds.Builder().includes(leg.flatMap { (y,x)-> listOf(LatLng(y-.0012,x-.0012),LatLng(y+.0012,x+.0012)) }).build()
+        val around=LatLngBounds.Builder().includes(seen.flatMap { (y,x)-> listOf(LatLng(y-.0012,x-.0012),LatLng(y+.0012,x+.0012)) }).build()
         fun px(d:Dp)=with(density){ d.roundToPx() }
         val edge=if(still) 28.dp else 44.dp
         // Stays as it was while the keyboard leaves no room for it.
@@ -111,7 +122,8 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
     }
     Box(modifier.background(palette.fill).onSizeChanged { size=it }){
         AndroidView({ view },Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().semantics { contentDescription=if(from==null && to!=null) "Map of your door" else "Map of this delivery" })
+        Box(Modifier.fillMaxSize().semantics { contentDescription=(if(from==null && to!=null) "Map of your door" else "Map of this delivery")+
+            if(area!=null) ". The shaded circle is the rough area of the door." else "" })
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(inset).padding(12.dp,8.dp),verticalAlignment=Alignment.Bottom){
             Credits(Modifier.weight(1f).wrapContentWidth(Alignment.Start))
             AnimatedVisibility(!following,enter=fadeIn(Motion.fade())+scaleIn(Motion.quick(),.8f),exit=fadeOut(Motion.fade())+scaleOut(Motion.quick(),.8f)){
@@ -186,13 +198,15 @@ private fun Style.draw(id:String,places:List<List<Double>>)=getSourceAs<GeoJsonS
 }
 
 private fun Style.dress(context:Context,ink:Int,paper:Int,walks:Boolean){
-    listOf("passed","arc","road","shop","home","rider").forEach { addSource(GeoJsonSource(it)) }
+    listOf("area","passed","arc","road","shop","home","rider").forEach { addSource(GeoJsonSource(it)) }
     addImage("shop",pin(context,R.drawable.ic_shop,paper,ink,ink,34))
     addImage("home",pin(context,R.drawable.ic_home,ink,paper,paper,34))
     addImage("rider",pin(context,if(walks) R.drawable.ic_walker else R.drawable.ic_rider,Mango.toArgb(),OnMango.toArgb(),Color.WHITE,44))
     fun line(id:String,source:String,color:Int,width:Float,vararg more:PropertyValue<*>)=
         // Under the street names, so they stay readable.
         addLayerBelow(LineLayer(id,source).withProperties(lineColor(color),lineWidth(width),lineCap("round"),lineJoin("round"),*more),"street-name")
+    addLayerBelow(FillLayer("area","area").withProperties(fillColor(ink),fillOpacity(.12f)),"street-name")
+    line("rim","area",ink,1.5f,lineOpacity(.45f))
     line("passed","passed",ink,5f,lineOpacity(.25f))
     line("edge","road",paper,9f)
     line("road","road",ink,5f)
@@ -282,16 +296,16 @@ private fun pin(context:Context,icon:Int,fill:Int,ink:Int,ring:Int,size:Int):Bit
                     Column(Modifier.onSizeChanged { tall=it.height }.padding(16.dp,0.dp,16.dp,16.dp),verticalArrangement=Arrangement.spacedBy(16.dp),content=sheet)
                     Spacer(Modifier.height(under))
                 }
-            },Modifier.fillMaxSize(),state,peek,sheetShape=RoundedCornerShape(24.dp,24.dp),containerColor=palette.surface,sheetContainerColor=palette.surface,sheetContentColor=palette.ink,
+            },Modifier.fillMaxSize(),state,peek,sheetShape=RoundedCornerShape(24.dp,24.dp),containerColor=palette.surface,sheetContainerColor=palette.low,sheetContentColor=palette.ink,
                 sheetTonalElevation=0.dp,sheetShadowElevation=12.dp,sheetDragHandle={
-                    Box(Modifier.fillMaxWidth().height(HANDLE),Alignment.Center){ Box(Modifier.size(36.dp,4.dp).background(palette.line,RoundedCornerShape(2.dp))) }
+                    Box(Modifier.fillMaxWidth().height(HANDLE),Alignment.Center){ Box(Modifier.size(36.dp,4.dp).background(palette.muted.copy(alpha=.5f),RoundedCornerShape(2.dp))) }
                 }){
                 // Settles with the sheet, not at every step of its animation.
                 map(PaddingValues(top=WindowInsets.statusBars.asPaddingValues().calculateTopPadding()+56.dp,bottom=if(tall==0) half else minOf(half,with(density){ tall.toDp() }+HANDLE+under)))
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp,8.dp),content=top)
             }
         }
-        if(controls!=null) Column(Modifier.background(palette.surface).navigationBarsPadding()){ Dock(true,controls) }
+        if(controls!=null) Column(Modifier.background(palette.low).navigationBarsPadding()){ Dock(true,controls) }
     }
 }
 private val HANDLE=24.dp

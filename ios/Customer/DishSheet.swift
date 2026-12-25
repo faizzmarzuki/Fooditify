@@ -26,6 +26,7 @@ struct DishSheet: View {
                 Heading(i.name)
                 if !i.detail.isEmpty { Text(i.detail).foregroundStyle(Color.muted) }
                 if i.veg == true { Veg() }
+                if i.sold == true { Mark(text:"Sold out for now",good:false) } else if let away = s.away { Mark(text:away,good:false) }
             }
             if let sizes = i.sizes, !sizes.isEmpty {
                 group("Size","Required") { ForEach(sizes,id:\.name) { o in Option(name:o.name,price:rm(i.price+o.price),on:size == o.name,one:true) { size = o.name } } }
@@ -38,10 +39,12 @@ struct DishSheet: View {
             group("Note for the kitchen","Optional") { Entry(label:"For example, no onions",text:$note,lines:3,most:140).padding(.top,8) }
         } controls: {
             HStack(spacing:12) {
-                Stepper(name:i.name,n:n,less:{ if n > 1 { n -= 1 } },more:{ if n < 20 { n += 1 } })
-                Big(label:out ? "Unavailable" : unit == nil ? "Choose a size" : old == nil ? "Add" : "Update",enabled:unit != nil && !out,amount:out ? nil : unit.map { rm($0*n) }) {
-                    if let old { m.edit(s,old.id,pick,n) } else { m.change(s,pick,n) }
-                    dismiss()
+                if out { Big(label:"Back to the menu") { dismiss() } } else {
+                    Stepper(name:i.name,n:n,less:{ if n > 1 { n -= 1 } },more:{ if n < 20 { n += 1 } })
+                    Big(label:unit == nil ? "Choose a size" : old == nil ? "Add" : "Update",enabled:unit != nil,amount:unit.map { rm($0*n) }) {
+                        if let old { m.edit(s,old.id,pick,n) } else { m.change(s,pick,n) }
+                        dismiss()
+                    }
                 }
             }
         }

@@ -109,7 +109,7 @@ struct Wordmark: View {
 /// A drawing from Art.xcassets.
 struct Art: View {
     let name: String
-    var body: some View { Image(name).resizable().scaledToFit().accessibilityHidden(true) }
+    var body: some View { ArtMotion(name:name).accessibilityHidden(true) }
 }
 
 /// Cards and photos.

@@ -13,6 +13,8 @@ struct Bag: Codable {
     /// Where the customer put the pin, and the address it was for.
     var to: [Double]? = nil
     var pinned: String? = nil
+    /// How it is paid, set when the order goes out, and whether to leave it at the door if that is online.
+    var method: String? = nil, leave: Bool? = nil
 }
 struct Line: Identifiable {
     let id: String, pick: Pick, dish: Dish, n: Int, unit: Int
@@ -23,13 +25,35 @@ struct Choosing: Identifiable, Equatable {
     var line: String? = nil
     var id: String { shop+dish+(line ?? "") }
 }
+/// An address to use again: Home, Work or one with a name of its own.
+struct Spot: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var label = "", address = ""
+    var at: [Double]? = nil
+}
+/// A payment page that is open, and the order it is for.
+struct Paying: Identifiable { let id: String, url: URL }
 struct Local: Codable {
+    /// Kept in the Vault, not with the rest.
     var token = UUID().uuidString
     var saved = Set<String>()
     var bag = Bag()
     var orders: [Order] = []
     var pending: Bag?
+    // Optional, so what was saved before there were accounts still opens.
+    /// The number this phone is signed in with.
+    var phone: String? = nil
+    var places: [Spot]? = nil
+    /// The way they paid last.
+    var method: String? = nil
+    /// Whether we have offered to send notifications.
+    var invited: Bool? = nil
+    /// Running orders that already had their place on the Lock Screen.
+    var followed: [String]? = nil
+    private enum CodingKeys: String, CodingKey { case saved, bag, orders, pending, phone, places, method, invited, followed }
 }
+/// The token used to be saved with everything else.
+private struct Old: Decodable { let token: String? }
 
 enum Place: Hashable { case saved, bag, shop(String) }
 @MainActor final class Store: ObservableObject {
@@ -38,6 +62,7 @@ enum Place: Hashable { case saved, bag, shop(String) }
             if let data = try? JSONEncoder().encode(local) {
                 UserDefaults.standard.set(data, forKey: "foodify.v1")
             }
+            if local.token != oldValue.token { Vault.write(local.token) }
         }
     }
     @Published private var menu: [Shop]
@@ -46,19 +71,36 @@ enum Place: Hashable { case saved, bag, shop(String) }
     @Published var offline = false
     @Published var busy = false
     @Published var error: String?
-    /// Explore, orders and profile, and what is open on top of the first two.
+    /// Explore, orders and profile, and what is open on top of each.
     @Published var tab = 0
     @Published var explore: [Place] = []
     @Published var orders: [String] = []
+    @Published var me: [Me] = []
     @Published var choosing: Choosing?
-    /// Whether the map for placing the pin is open.
+    /// Whether the map for placing the pin is open, the list of addresses, and the offer to send notifications.
     @Published var placing = false
+    @Published var finding = false
+    @Published var inviting = false
+    /// The first time the app opens on this phone.
+    @Published var hello: Bool
+    /// Whether the server has answered since the app opened or someone signed in.
+    @Published private(set) var loaded = false
+    /// Whether Foodify is on screen.
+    var visible = false
     private var revision = 0
     private var seen = ""
     var api: API { API(token:local.token) }
     init() {
         let defaults = UserDefaults.standard
-        local = (try? JSONDecoder().decode(Local.self, from: defaults.data(forKey:"foodify.v1") ?? Data())) ?? Local()
+        let kept = defaults.data(forKey:"foodify.v1") ?? Data()
+        hello = kept.isEmpty
+        var mine = (try? JSONDecoder().decode(Local.self,from:kept)) ?? Local()
+        let old = (try? JSONDecoder().decode(Old.self,from:kept))?.token, token = old ?? Vault.read()
+        if !token.isEmpty { mine.token = token }
+        if token.isEmpty || old != nil { Vault.write(mine.token) }
+        // Saved again without the token, once that has moved.
+        if old != nil, let data = try? JSONEncoder().encode(mine) { defaults.set(data,forKey:"foodify.v1") }
+        local = mine
         let seed = Bundle.main.url(forResource:"menu", withExtension:"json").flatMap { try? Data(contentsOf:$0) }
         menu = (try? JSONDecoder().decode([Shop].self, from: defaults.data(forKey:"catalog") ?? seed ?? Data())) ?? []
     }
@@ -76,9 +118,22 @@ enum Place: Hashable { case saved, bag, shop(String) }
     let feast = 5000
     var discount: Int { bag.promo == "FEAST5" && subtotal >= feast ? 500 : 0 }
     var total: Int { subtotal + fee - discount }
-    private var address: String { bag.address.trimmingCharacters(in:.whitespaces) }
     /// The customer's door. A new address needs a new look at the pin.
-    var home: [Double]? { bag.pinned == address ? bag.to : nil }
+    var home: [Double]? { bag.pinned == bag.address.tidy ? bag.to : nil }
+    /// Orders go here from now on. Without a sure place, checkout asks for the pin.
+    func deliver(_ address: String,_ at: [Double]?,sure: Bool = true) {
+        local.bag.address = address; local.bag.to = at; local.bag.pinned = at != nil && sure ? address.tidy : nil
+    }
+    private lazy var here = Here()
+    /// Puts the pin where the phone is. Gives back what to say when it can't.
+    func locateMe() async -> String? {
+        switch await here.find() {
+        case .refused: return "Foodify can’t see your location. Type your address instead."
+        case .lost: return "We couldn’t find you. Type your address instead."
+        case .abroad: return "Foodify only delivers in Malaysia. Type an address there."
+        case .found(let address,let at,let sure): deliver(address,at,sure:sure); return nil
+        }
+    }
     func change(_ s: Shop, _ p: Pick, _ delta: Int) {
         guard local.pending == nil else { openBag(); return }
         guard bag.qty.isEmpty || bag.shop == s.id else {
@@ -151,7 +206,9 @@ enum Place: Hashable { case saved, bag, shop(String) }
             guard revision == start else { return }
             seen = reply.tag
             given = room
+            news(history)
             local.orders = history
+            loaded = true
             offline = false
             if !busy, let pending = local.pending, history.contains(where: { $0.id == pending.id }) {
                 finish()
@@ -166,24 +223,20 @@ enum Place: Hashable { case saved, bag, shop(String) }
         tab = 1
         orders = placed.map { [$0] } ?? []
     }
-    func place() { if address.count < 5 { error = "Enter your street, unit and city first." } else { placing = true } }
+    func place() { if bag.address.tidy.count < 5 { error = "Enter your street, unit and city first." } else { placing = true } }
     func pin(_ at: [Double]) {
-        local.bag.to = at; local.bag.pinned = address
+        local.bag.to = at; local.bag.pinned = bag.address.tidy
         placing = false
     }
-    /// Finds the address, or a place by its name, with the phone's own lookup. Nil when it can't.
-    func locate() async -> [Double]? {
+    /// Finds an address, or a place by its name, with the phone's own lookup. Nil when it can't.
+    func locate(_ address: String) async -> [Double]? {
         let ask = MKLocalSearch.Request()
         ask.naturalLanguageQuery = address+", Malaysia"
         // Without a place to start from, it can answer from the other side of the world.
         if let near = shop ?? menu.first, let lat = near.lat, let lng = near.lng {
             ask.region = .init(center:.init(latitude:lat,longitude:lng),latitudinalMeters:60000,longitudinalMeters:60000)
         }
-        guard let found = try? await MKLocalSearch(request:ask).start().mapItems.first else { return nil }
-        // For an address it doesn't know, it offers another country, or the middle of a whole city.
-        let p = found.placemark
-        guard p.isoCountryCode == "MY", ![p.country,p.administrativeArea,p.locality].contains(found.name) else { return nil }
-        return [p.coordinate.latitude,p.coordinate.longitude]
+        return try? await MKLocalSearch(request:ask).start().mapItems.first?.door
     }
     func send(_ update: [String:Any]? = nil) async {
         guard !busy else { return }
@@ -199,6 +252,8 @@ enum Place: Hashable { case saved, bag, shop(String) }
                 b.total = total
                 if local.pending == nil {
                     b.to = b.pickup ? nil : home
+                    b.method = way.id
+                    b.leave = way.id != "cash" && !b.pickup && b.leave == true
                     // Too little food for FEAST5 is no reason to refuse the order.
                     if b.promo == "FEAST5" && discount == 0 { b.promo = "" }
                     local.pending = b
@@ -206,10 +261,9 @@ enum Place: Hashable { case saved, bag, shop(String) }
                 result = try await api.request("orders", JSONEncoder().encode(local.pending))
                 finish()
             }
-            revision += 1
-            local.orders.removeAll { $0.id == result.id }
-            local.orders.insert(result, at:0)
+            put(result)
             offline = false
+            if result.status == "Unpaid", let method = result.method { problem = await pay(result.id,method) }
         } catch let e as Rejected {
             if update == nil { local.pending = nil }
             error = e.error
@@ -218,5 +272,98 @@ enum Place: Hashable { case saved, bag, shop(String) }
             offline = true
             self.error = "Couldn’t confirm with Foodify. Reconnect and retry."
         }
+    }
+    private func put(_ o: Order) {
+        revision += 1
+        if let n = local.orders.firstIndex(where:{ $0.id == o.id }) { local.orders[n] = o } else { local.orders.insert(o,at:0) }
+    }
+
+    // MARK: Paying
+    /// Ways to pay now, cash last. Nil until the server has said.
+    @Published private(set) var methods: [Method]?
+    var ways: [Method] { methods ?? [Method(id:"cash",name:"Cash",detail:"Pay when you get your food")] }
+    /// The one for the next order: what they used last, or cash.
+    var way: Method { ways.first { $0.id == local.method } ?? ways.last! }
+    func price() async { if let now: [Method] = try? await api.request("methods"), !now.isEmpty { methods = now } }
+    @Published private var opened: Paying?
+    /// The payment page on screen. It goes by itself once the order no longer waits for it.
+    var page: Paying? {
+        get { opened.flatMap { p in local.orders.contains { $0.id == p.id && $0.status == "Unpaid" } ? p : nil } }
+        set { opened = newValue }
+    }
+    /// Orders whose payment page was closed without a payment arriving, and what went wrong opening one.
+    @Published private(set) var unpaid = Set<String>()
+    /// The way last tried for an unpaid order. The server only learns it once it works.
+    private var tried: [String:String] = [:]
+    func trying(_ o: Order) -> String { tried[o.id] ?? o.method ?? "card" }
+    @Published var problem: String?
+    /// Opens the provider's page, or turns an unpaid order into a cash one. Gives back what went wrong, or nil.
+    func pay(_ id: String,_ method: String) async -> String? {
+        do {
+            let reply = try await api.send("pay",JSONEncoder().encode(["id":id,"method":method])).data
+            if method == "cash" { put(try JSONDecoder().decode(Order.self,from:reply)); return nil }
+            let link = try JSONDecoder().decode([String:String].self,from:reply)["url"] ?? ""
+            guard let url = URL(string:link.hasPrefix("/") ? API.base+link.dropFirst() : link), ["http","https"].contains(url.scheme) else {
+                return "We couldn’t open the payment page. Choose another way to pay."
+            }
+            unpaid.remove(id)
+            tried[id] = method
+            opened = Paying(id:id,url:url)
+            return nil
+        } catch {
+            if error is Rejected { await check() }
+            return error.words
+        }
+    }
+    /// Asks the server how payments went. The page and the link back to the app can't be believed.
+    func check(closed: String? = nil) async {
+        for o in local.orders where o.status == "Unpaid" {
+            guard let now: Order = try? await api.request("paid",JSONEncoder().encode(["id":o.id])) else { continue }
+            put(now)
+            if now.status == "Unpaid" && closed == o.id { unpaid.insert(o.id) }
+        }
+    }
+
+    // MARK: Account
+    func signed(_ reply: Data) {
+        guard let phone = try? JSONDecoder().decode([String:String].self,from:reply)["phone"] else { return }
+        local.phone = phone
+        if bag.phone.isEmpty { local.bag.phone = phone }
+        seen = ""; loaded = false
+        Task { await refresh() }
+    }
+    /// Another phone may have deleted the account.
+    func who() async {
+        guard local.phone != nil, let now: [String:String] = try? await api.request("me"), let phone = now["phone"] else { return }
+        local.phone = phone.isEmpty ? nil : phone
+    }
+    /// Takes everything personal off this phone. With a new token the server sees someone new.
+    private func forget() {
+        revision += 1
+        local = Local()
+        seen = ""; asked = 20; given = 20; loaded = false; unpaid = []; explore = []; orders = []; me = []
+        hush()
+    }
+    func signOut() {
+        guard local.pending == nil else { openBag(); return }
+        let old = api
+        forget()
+        // The old token is gone from the phone either way, so nobody has to wait for this.
+        Task { _ = try? await old.send("logout",Data("{}".utf8)) }
+    }
+    func erase() async -> String? {
+        do { _ = try await api.send("erase",Data("{}".utf8)); forget(); return nil } catch { return error.words }
+    }
+    func keep(_ spot: Spot) {
+        local.places = (local.places ?? []).filter { $0.id != spot.id && $0.label != spot.label }+[spot]
+    }
+}
+extension String { var tidy: String { trimmingCharacters(in:.whitespacesAndNewlines) } }
+extension MKMapItem {
+    /// Where it is. For an address it doesn't know, a search offers another country, or the middle of a whole city.
+    var door: [Double]? {
+        let p = placemark
+        guard p.isoCountryCode == "MY", ![p.country,p.administrativeArea,p.locality].contains(name) else { return nil }
+        return [p.coordinate.latitude,p.coordinate.longitude]
     }
 }

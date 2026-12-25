@@ -1,0 +1,2 @@
+<!-- Where the camera may leave a photo for this app. -->
+<paths><cache-path name="shot" path="shot/"/></paths>

@@ -47,5 +47,5 @@ private fun fetch(folder:File,id:String):Bitmap?{
     return BitmapFactory.decodeFile(file.path)?:null.also { file.delete() }
 }
 @Composable fun Art(@DrawableRes art:Int,modifier:Modifier=Modifier){
-    Image(painterResource(art),null,modifier.fillMaxSize())
+    ArtMotion(art,modifier.fillMaxSize())
 }

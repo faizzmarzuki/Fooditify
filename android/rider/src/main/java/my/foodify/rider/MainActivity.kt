@@ -1,15 +1,13 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class,ExperimentalLayoutApi::class)
 package my.foodify.rider
 
-import android.Manifest.permission.*
 import android.content.*
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.*
-import android.provider.Settings
 import androidx.activity.*
 import androidx.activity.compose.*
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -25,13 +23,13 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import my.foodify.core.*
 import my.foodify.core.R
 import kotlin.math.*
@@ -41,6 +39,7 @@ class MainActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if(Build.VERSION.SDK_INT>=29) window.isNavigationBarContrastEnforced=false
         setContent { FoodifyTheme { Rider(m) } }
     }
     override fun onStart(){ super.onStart();m.show(true) }
@@ -56,34 +55,59 @@ class MainActivity:ComponentActivity(){
     // Without a location offers only arrive while the app is open, so the screen stays on.
     val awake=m.online && !m.located
     DisposableEffect(awake){ view.keepScreenOn=awake;onDispose { view.keepScreenOn=false } }
-    var pay by rememberSaveable { mutableStateOf(false) }
+    // The page over the map, such as me/papers. Going back drops its last part.
+    var page by rememberSaveable { mutableStateOf("") }
+    fun open(to:String){ m.error=null;page=to }
+    fun back()=open(page.substringBeforeLast('/',""))
     // An order or a delivery always comes first.
-    val busy=m.key=="" || m.open.isNotEmpty() || m.trip!=null || m.delivered!=null
-    LaunchedEffect(busy){ if(busy) pay=false }
+    val first=m.delivered?.id?:m.trip?.id?:m.open.firstOrNull()?.id
+    var met by rememberSaveable { mutableStateOf(first) }
+    LaunchedEffect(first){ if(first!=met){ met=first;if(first!=null || page.startsWith("trouble")) page="" } }
+    LaunchedEffect(m.key){ if(m.key=="") page="" }
+    // Keeps the last trip while its pages fade out.
+    var trip by remember { mutableStateOf(m.trip) }
+    m.trip?.let { trip=it }
     val screen=when {
-        m.key=="" -> "key"
+        m.key=="" -> "welcome"
         m.delivered!=null -> "done"
-        m.trip!=null -> "map"
-        m.shift?.cleared==false && !m.online -> "papers"
-        pay && !busy -> "pay"
+        page!="" && !(m.trip==null && page.startsWith("trouble")) -> page
+        m.trip==null && m.shift?.cleared==false && !m.online -> "papers"
         else -> "map"
+    }
+    val touch=LocalHapticFeedback.current
+    LaunchedEffect(m.error){ if(m.error!=null) touch.performHapticFeedback(HapticFeedbackType.Reject) }
+    // The page shrinks a little under the back gesture.
+    val slip=remember { Animatable(0f) }
+    PredictiveBackHandler(page!=""){ steps->
+        try { steps.collect { slip.snapTo(it.progress) };back() }
+        finally { withContext(NonCancellable){ slip.animateTo(0f,Motion.quick()) } }
     }
     Surface(Modifier.fillMaxSize()){
         Column(Modifier.imePadding(),horizontalAlignment=Alignment.CenterHorizontally){
             if(m.offline) Box(Modifier.background(palette.surface).statusBarsPadding()){ Offline("No connection. Trying again…") }
-            AnimatedContent(screen,(if(m.offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).weight(1f),label="screen",
-                transitionSpec={ if("pay" in listOf(initialState,targetState)) Motion.drill(targetState=="pay") else Motion.through() }){ s->
-                if(s=="map") Work(m){ pay=true }
-                else Box(Modifier.fillMaxSize().safeDrawingPadding(),Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ when(s){
-                    "key" -> SignIn(m)
+            AnimatedContent(screen,(if(m.offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).weight(1f)
+                .graphicsLayer { val k=slip.value;scaleX=1-k*.1f;scaleY=scaleX;clip=k>0;shape=RoundedCornerShape(24.dp) },label="screen",
+                transitionSpec={ val was=depth(initialState);val now=depth(targetState);if(was==now || minOf(was,now)<0) Motion.through() else Motion.drill(now>was) }){ s->
+                if(s=="map") Work(m,::open)
+                else Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom)),Alignment.TopCenter){ Box(Modifier.widthIn(max=650.dp)){ when(s){
+                    "welcome" -> Welcome(m)
                     "done" -> { val t=remember { m.delivered };if(t!=null) Delivered(m,t){ m.delivered=null } }
-                    "papers" -> Papers(m)
-                    else -> Trips(m){ pay=false }
+                    "papers" -> Papers(m){ open("me") }
+                    "pay" -> Pay(m,::back){ open("pay/weeks") }
+                    "pay/weeks" -> Statement(m.api,true,::back)
+                    "me" -> Account(m,::back,::open)
+                    "me/papers" -> Papers(m,::back)
+                    "me/battery" -> Battery(m,::back)
+                    "me/help" -> HelpPage(m.api,"rider",::back)
+                    "trouble" -> trip?.let { t-> Troubles(m,t,::back){ open("trouble/$it") } }
+                    else -> trip?.let { t-> Trouble(m,t,s.substringAfter('/'),::back){ page="" } }
                 } } }
             }
         }
     }
 }
+/** How far into the app a page is, or below zero when it stands on its own. */
+private fun depth(screen:String)=when(screen){ "welcome","done" -> -1;"map","papers" -> 0;else -> 1+screen.count { it=='/' } }
 
 /** Follows the finger and acts only when dragged to the end. Returns if released early or refused. */
 @Composable private fun Slide(label:String,busy:Boolean,act:()->Unit){
@@ -92,6 +116,8 @@ class MainActivity:ComponentActivity(){
     val touch=LocalHapticFeedback.current
     val ready by rememberUpdatedState(!busy)
     LaunchedEffect(busy){ if(!busy) at.animateTo(0f,Motion.move()) }
+    // Felt once, where letting go will count.
+    var past by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp).clip(Round).background(palette.fill)
         // Stops the drag being taken for Android's back gesture.
         .systemGestureExclusion()
@@ -99,10 +125,13 @@ class MainActivity:ComponentActivity(){
         val far=with(LocalDensity.current){ (maxWidth-64.dp).toPx() }
         Box(Modifier.fillMaxSize().drawBehind {
             drawRoundRect(Mango,size=size.copy(width=at.value.coerceIn(0f,far)+size.height),cornerRadius=CornerRadius(16.dp.toPx()))
-        }.draggable(rememberDraggableState { by-> scope.launch { at.snapTo((at.value+by).coerceIn(0f,far)) } },Orientation.Horizontal,
+        }.draggable(rememberDraggableState { by-> 
+            scope.launch { at.snapTo((at.value+by).coerceIn(0f,far)) }
+            if((at.value>far*.8f)!=past){ past=!past;if(past) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+        },Orientation.Horizontal,
             enabled=!busy,onDragStopped={
+                past=false
                 if(at.value>far*.8f){
-                    touch.performHapticFeedback(HapticFeedbackType.LongPress)
                     act()
                     at.animateTo(far,Motion.quick())
                 } else at.animateTo(0f,Motion.move())
@@ -116,100 +145,11 @@ class MainActivity:ComponentActivity(){
     }
 }
 
-@Composable private fun SignIn(m:Store){
-    var key by rememberSaveable { mutableStateOf("") }
-    Page({
-        Problem(m.error)
-        Big("Sign in",key.isNotBlank(),m.busy){ m.signIn(key) }
-    }){
-        Wordmark(Modifier.size(120.dp,46.dp))
-        Art(R.drawable.rider_documents,Modifier.fillMaxWidth().height(200.dp))
-        Title("Welcome, rider","Paste the rider key your Foodify admin gave you.")
-        Entry("Rider key",key,keys=KeyboardOptions(keyboardType=KeyboardType.Password)){ key=it }
-    }
-}
-
-@Composable private fun Party(m:Store,t:Trip)=Together(m.api,t.id,"rider",t.status,
-    listOf(Person("buyer",t.name.ifBlank { "Your customer" },t.phone),Person("staff",m.shop(t.shop).name,t.shopPhone)),t.rated,t.messages)
-
-private val papers=mapOf("ic" to "MyKad","selfie" to "Photo of your face","licence" to "Driving licence","roadtax" to "Road tax","insurance" to "Insurance cover note")
-/** Everything a rider or walker must send before going online. */
-@Composable private fun Papers(m:Store){
-    val me=m.shift?:return
-    var phone by rememberSaveable(me.phone){ mutableStateOf(me.phone) }
-    var doc by rememberSaveable { mutableStateOf("") }
-    // A document that runs out needs its date before it is sent.
-    var dated by remember { mutableStateOf<Uri?>(null) }
-    val choose=rememberLauncherForActivityResult(PickVisualMedia()){ photo->
-        if(photo!=null) if(doc in listOf("licence","roadtax","insurance")) dated=photo else m.paper(doc,photo,null)
-    }
-    val needed=if(me.kind=="walker") listOf("ic","selfie") else papers.keys.toList()
-    Page({
-        Problem(m.error)
-        if(phone!=me.phone) Big("Save number",busy=m.busy){ m.phone(phone) }
-        Plain("Sign out",Modifier.fillMaxWidth(),enabled=!m.busy){ m.signOut() }
-    }){
-        Title("Get ready to deliver","Foodify checks these before you can go online as a ${me.kind}.")
-        Steps(needed.size+1,needed.count { it !in me.missing }+(if(me.phone!="") 1 else 0)-1)
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Section("Phone number")
-            Text("Customers and shops can call it during a delivery.",color=palette.muted)
-            Entry("Phone number",phone,keys=KeyboardOptions(keyboardType=KeyboardType.Phone)){ phone=it }
-        }
-        Column {
-            Section("Documents",Modifier.padding(bottom=4.dp))
-            needed.forEachIndexed { n,d->
-                val p=me.papers[d]
-                if(n>0) HorizontalDivider()
-                // The button drops below when the text is large.
-                FlowRow(Modifier.fillMaxWidth().padding(vertical=14.dp),Arrangement.SpaceBetween,Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.padding(end=8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                        Text(papers.getValue(d),style=Type.strong)
-                        when {
-                            p==null -> Text("Not sent yet",color=palette.muted,style=Type.label)
-                            d !in me.missing -> Mark("Approved"+(p.until?.let { " until $it" }?:""),true)
-                            p.state=="waiting" -> Mark("Being checked",null)
-                            else -> Mark(if(p.state=="ok") "Expired, send a new one" else "Not accepted, send a clearer photo",false)
-                        }
-                    }
-                    if(d in me.missing && p?.state!="waiting") Quiet(if(m.busy && doc==d) "Sending…" else "Add photo",icon=R.drawable.ic_camera,enabled=!m.busy){
-                        doc=d;choose.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                    }
-                }
-            }
-        }
-    }
-    dated?.let { photo->
-        val day=rememberDatePickerState()
-        DatePickerDialog({dated=null},confirmButton={
-            Plain("Send",enabled=day.selectedDateMillis!=null){
-                m.paper(doc,photo,java.time.Instant.ofEpochMilli(day.selectedDateMillis!!).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString())
-                dated=null
-            }
-        },dismissButton={ Plain("Cancel"){dated=null} }){
-            DatePicker(day,title={Text("When does it expire?",Modifier.padding(24.dp,16.dp,24.dp,0.dp))})
-        }
-    }
-}
-@Composable private fun Trips(m:Store,back:()->Unit){
-    BackHandler(onBack=back)
-    LaunchedEffect(Unit){ while(true){ m.count();delay(60000) } }
-    Page(back=back){
-        Title("Trips and pay","What you earned from deliveries.")
-        Takings(m.week?.map { it.copy(total=it.pay) },m.offline,"trip",R.drawable.rider_earnings,"A trip counts once you deliver it.")
-        m.week?.takeIf { w-> w.any { it.orders>0 } }?.let { w-> Panel {
-            Text("Cash you collected",style=Type.strong)
-            Row { Text("Today",Modifier.weight(1f));Text(rm(w.last().total)) }
-            Row { Text("This week",Modifier.weight(1f));Text(rm(w.sumOf { it.total })) }
-            Text("This is separate from your pay.",color=palette.muted,style=Type.small)
-        } }
-    }
-}
+@Composable private fun Party(m:Store,t:Trip)=Together(m.api,t.id,"rider",t.status,people(m,t),t.rated,t.messages,report=false)
 
 /** What the sheet is about. */
-private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null)
-@Composable private fun Work(m:Store,pay:()->Unit){
-    val context=LocalContext.current
+private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null,val brief:Alert?=null)
+@Composable private fun Work(m:Store,open:(String)->Unit){
     val ask=rememberLauncherForActivityResult(RequestMultiplePermissions()){ m.check() }
     val touch=LocalHapticFeedback.current
     val offer=m.open.firstOrNull()
@@ -218,17 +158,22 @@ private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null
     var last by remember { mutableStateOf(m.trip) }
     m.trip?.let { last=it }
     val t=m.trip?:last.takeIf { m.delivered!=null }
+    // The server has said yes to an offer or a pickup.
+    val stage=t?.let { it.id+it.carrying }
+    var felt by rememberSaveable { mutableStateOf(stage) }
+    LaunchedEffect(stage){ if(stage!=felt){ felt=stage;if(stage!=null) touch.performHapticFeedback(HapticFeedbackType.Confirm) } }
+    val brief=m.brief
     val job=when {
         t!=null -> Job(if(t.carrying) "deliver" else "collect",trip=t)
+        brief!=null -> Job("brief",brief=brief)
         offer!=null -> Job("offer"+offer.id,offer)
         else -> Job(if(m.online) "online" else "offline")
     }
     var code by rememberSaveable(t?.id){ mutableStateOf("") }
-    MapSheet({ LiveMap(t?.from?:offer?.from,t?.to,Modifier.fillMaxSize(),m.here,m.shift?.kind=="walker",t?.path.orEmpty(),t?.road==true,going=t?.carrying==true,inset=it) },{
-        if(t!=null) Tool(R.drawable.ic_navigate,if(t.carrying) "Directions to the customer" else "Directions to the shop",Modifier.align(Alignment.TopEnd),floats=true){
-            val shop=m.shop(t.shop)
-            context.go(m,if(t.carrying) t.to?.joinToString(",")?:t.address else "${shop.name}, ${shop.area}") // The pin, not the address, is the door.
-        }
+    val seen=job.offer
+    // Before accepting, the map shows only roughly where the door is.
+    MapSheet({ LiveMap(t?.from?:seen?.from,t?.to,Modifier.fillMaxSize(),m.here,m.shift?.walks==true,t?.path.orEmpty(),t?.road==true,going=t?.carrying==true,inset=it,area=seen?.area) },{
+        Tool(R.drawable.ic_person,"Account",Modifier.align(Alignment.TopStart),floats=true){ open("me") }
     },{
         Problem(m.error)
         AnimatedContent(job,contentKey={it.name+(it.trip?.status=="Ready")},label="controls",transitionSpec={Motion.through()}){ j-> Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -240,19 +185,22 @@ private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null
                         Plain(if(m.open.size>1) "Pass · ${m.open.size-1} more" else "Pass",Modifier.weight(1f),enabled=!m.busy){ m.pass(j.offer) }
                     }
                 }
-                j.name=="deliver" -> Slide("Slide when delivered",m.busy){ m.deliver(j.trip!!) }
-                j.name=="collect" -> if(j.trip!!.status=="Ready"){
-                    Entry("4-digit pickup code",code,Type.title.copy(letterSpacing=8.sp),KeyboardOptions(keyboardType=KeyboardType.NumberPassword)){ code=it.filter(Char::isDigit).take(4) }
-                    Big("Collect order",code.length==4,m.busy){ m.collect(j.trip,code) }
-                } else Mark("Still cooking. We’ll tell you when it’s packed.",null)
+                j.brief!=null -> Quiet("OK",Modifier.fillMaxWidth()){ m.brief=null }
+                j.name=="deliver" -> Finish(m,j.trip!!)
+                j.name=="collect" -> {
+                    if(!WindowInsets.isImeVisible) Directions(m,j.trip!!,Modifier.fillMaxWidth()) // Typing needs the room.
+                    if(j.trip!!.status=="Ready"){
+                        Entry("4-digit pickup code",code,Type.title.copy(letterSpacing=8.sp),KeyboardOptions(keyboardType=KeyboardType.NumberPassword)){ code=it.filter(Char::isDigit).take(4) }
+                        Big("Collect order",code.length==4,m.busy){ m.collect(j.trip,code) }
+                    } else Mark("Still cooking. We’ll tell you when it’s packed.",null)
+                }
                 j.name=="online" -> {
-                    if(m.skipped>0) Quiet("Show ${m.skipped} passed "+if(m.skipped==1) "order" else "orders",Modifier.fillMaxWidth()){ m.review() }
                     Quiet("Go offline",Modifier.fillMaxWidth(),enabled=!m.busy){ m.online(false) }
+                    // Last, where Pass was, so a second tap on Pass never takes them offline.
+                    if(m.skipped>0) Quiet("Show ${m.skipped} passed "+if(m.skipped==1) "order" else "orders",Modifier.fillMaxWidth()){ m.review() }
                 }
                 else -> Slide("Slide to go online",m.busy){
-                    val wanted=arrayOf(ACCESS_FINE_LOCATION,ACCESS_COARSE_LOCATION)+
-                        if(Build.VERSION.SDK_INT>=33) arrayOf(POST_NOTIFICATIONS) else emptyArray()
-                    if(!m.located || !m.notified) ask.launch(wanted)
+                    if(!m.located || !m.notified) ask.launch(PLACE+NEWS)
                     m.online(true)
                 }
             }
@@ -261,40 +209,44 @@ private data class Job(val name:String,val offer:Offer?=null,val trip:Trip?=null
         AnimatedContent(job,contentKey={it.name},label="sheet",transitionSpec={Motion.through()}){ j-> Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
             when {
                 j.offer!=null -> OfferSheet(m,j.offer)
-                j.name=="collect" -> Collect(m,j.trip!!)
-                j.name=="deliver" -> Deliver(m,j.trip!!)
-                else -> Waiting(m,j.name=="online",pay)
+                j.brief!=null -> Column(Modifier.semantics { liveRegion=LiveRegionMode.Assertive }){ Title(j.brief.title,j.brief.detail) }
+                j.name=="collect" -> Collect(m,j.trip!!,open)
+                j.name=="deliver" -> Deliver(m,j.trip!!,open)
+                else -> Waiting(m,j.name=="online",open)
             }
         } }
     }
 }
-@Composable private fun Waiting(m:Store,online:Boolean,pay:()->Unit){
-    val context=LocalContext.current
+@Composable private fun Waiting(m:Store,online:Boolean,open:(String)->Unit){
     Title(if(online) "Looking for orders" else "Hi, "+m.shift?.name.orEmpty(),when {
         m.working -> "You can use other apps. We’ll alert you to new orders."
         online -> "Keep Foodify open. New orders appear here."
         else -> "Go online when you’re ready to deliver."
     })
-    if(online && !(m.located && m.notified)) Panel {
-        Mark(if(!m.located) "Location is off" else "Notifications are off",false)
-        Text(if(!m.located) "Customers can’t follow their food, and orders stop when you leave Foodify." else "You won’t hear new orders while using other apps.")
-        Quiet("Turn on in Settings",Modifier.fillMaxWidth()){
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",context.packageName,null)))
-        }
-    }
-    Column {
-        Item(R.drawable.ic_pay,"Trips and pay",tap=pay)
-        if(!online){ HorizontalDivider();Item(R.drawable.ic_out,"Sign out"){ if(!m.busy) m.signOut() } }
+    if(online && (m.lost!=null || !m.notified)) Group { Senses(m,true) }
+    Group {
+        // Only while a document needs something.
+        m.shift?.takeIf { it.missing.isNotEmpty() || it.papers.values.any(Paper::soon) }?.let { Item(R.drawable.ic_paper,"Documents",it.papersNow()){ open("me/papers") } }
+        Item(R.drawable.ic_pay,"Trips and pay"){ open("pay") }
     }
     Text("Your location is shared while you’re online, even in other apps. The shop sees it once you accept an order, and the customer only while you carry their food.",
         color=palette.muted,style=Type.small)
 }
 @Composable private fun OfferSheet(m:Store,o:Offer){
     val shop=m.shop(o.shop)
-    Column(Modifier.semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Assertive}){
-        Text("New order",style=Type.strong)
-        Text(rm(o.pay),style=Type.display)
-        Text("You earn"+(o.km?.let { "  ·  $it km to the customer" }?:""),color=palette.muted)
+    Column(Modifier.semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Assertive},verticalArrangement=Arrangement.spacedBy(12.dp)){
+        Column {
+            Text("New order. You earn",color=palette.muted)
+            Money(o.pay,style=Type.display)
+        }
+        if(o.away!=null || o.km!=null) FlowRow(horizontalArrangement=Arrangement.spacedBy(24.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            for((far,what) in listOf(o.away to "from you to the shop",o.km to "from the shop to the door")) if(far!=null) Column {
+                Text("$far km",style=Type.title)
+                Text(what,color=palette.muted,style=Type.label)
+            }
+        }
+        if(o.cash>0) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){ Glyph(R.drawable.ic_pay);Text("Collect ${rm(o.cash)} in cash",style=Type.strong) }
+        else Mark("Paid online",true,style=Type.strong)
     }
     HorizontalDivider()
     Place(o.photo?:o.shop,shop.name,shop.area)
@@ -316,7 +268,14 @@ private fun Context.go(m:Store,to:String){
     runCatching { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(to,",")))) }.onFailure { m.error="No map app is installed." }
 }
 
-@Composable private fun Collect(m:Store,t:Trip){
+@Composable private fun Directions(m:Store,t:Trip,modifier:Modifier){
+    val context=LocalContext.current
+    val shop=m.shop(t.shop)
+    Quiet("Directions",modifier.heightIn(min=56.dp),R.drawable.ic_navigate){
+        context.go(m,if(t.carrying) t.to?.joinToString(",")?:t.address else "${shop.name}, ${shop.area}") // The pin, not the address, is the door.
+    }
+}
+@Composable private fun Collect(m:Store,t:Trip,open:(String)->Unit){
     val shop=m.shop(t.shop)
     val ready=t.status=="Ready"
     var ask by remember { mutableStateOf(false) }
@@ -325,33 +284,64 @@ private fun Context.go(m:Store,to:String){
     HorizontalDivider()
     Place(t.photo?:t.shop,number(t),t.summary)
     Column { Text("Then deliver to",color=palette.muted);Text(t.address,style=Type.strong) }
-    Item(R.drawable.ic_close,"Hand this order back",danger=true){ if(!m.busy) ask=true }
+    Group {
+        Item(R.drawable.ic_flag,"Problem","Shop closed, breakdown or accident"){ open("trouble") }
+        Item(R.drawable.ic_close,"Hand this order back",danger=true){ if(!m.busy) ask=true }
+    }
+    Report(m.api,t.id,people(m,t))
     if(ask) Confirm("Hand this order back?","Another rider can then take it.","Hand back","Keep order",close={ask=false}){ m.handBack(t) }
 }
-@Composable private fun Deliver(m:Store,t:Trip){
-    Title("Deliver to ${t.name}",t.address)
-    if(t.note!="") Text("“${t.note}”",Modifier.fillMaxWidth().background(palette.fill,Soft).padding(12.dp),style=Type.strong)
-    Row(verticalAlignment=Alignment.CenterVertically){
-        Text("Collect in cash",Modifier.weight(1f))
-        Text(rm(t.total),style=Type.title)
+@Composable private fun Deliver(m:Store,t:Trip,open:(String)->Unit){
+    if(t.problem!=null) Panel {
+        Mark("Help is on the way",null,Modifier.semantics { liveRegion=LiveRegionMode.Polite },Type.strong)
+        Text(if(t.problem=="unreachable") "Foodify will tell you what to do with the food. If the customer answers, deliver as usual." else "Foodify will call you. Keep the food with you if you can.")
     }
+    val photo=m.proof
+    if(photo!=null) remember(photo){ BitmapFactory.decodeByteArray(photo,0,photo.size)?.asImageBitmap() }
+        ?.let { Image(it,"Your photo of the food at the door",Modifier.fillMaxWidth().height(200.dp).clip(Round),contentScale=ContentScale.Crop) }
+    Title("Deliver to ${t.name}",t.address)
+    if(t.leave) Row(Modifier.fillMaxWidth().background(palette.fill,Soft).padding(12.dp),Arrangement.spacedBy(12.dp),Alignment.CenterVertically){
+        Glyph(R.drawable.ic_home)
+        Column { Text("Leave at the door",style=Type.head);Text("Put the food down and take a photo of it.") }
+    }
+    if(t.note!="") Text("“${t.note}”",Modifier.fillMaxWidth().background(palette.fill,Soft).padding(12.dp),style=Type.strong)
+    if(t.cash>0) Column(Modifier.semantics(mergeDescendants=true){}){
+        Text("Collect in cash",color=palette.muted)
+        Money(t.cash,style=Type.display)
+    } else Mark("Paid online",true,style=Type.strong)
     HorizontalDivider()
     Party(m,t)
-    HorizontalDivider()
+    Item(R.drawable.ic_flag,"Problem","Can’t reach the customer, breakdown or accident"){ open("trouble") }
     Place(t.photo?:t.shop,number(t),t.summary)
+    Report(m.api,t.id,people(m,t))
+}
+/** The last step at the door. Food left there needs a photo first. */
+@Composable private fun Finish(m:Store,t:Trip){
+    val snap=camera(m){ m.snap(it) }
+    val must=t.leave && m.proof==null
+    if(m.unsent){
+        Mark(if(m.busy) "Sending…" else "Not sent yet. It’s saved here and goes by itself once you have signal.",null,Modifier.semantics { liveRegion=LiveRegionMode.Polite },Type.strong)
+        return Quiet("Try now",Modifier.fillMaxWidth().heightIn(min=56.dp),enabled=!m.busy){ m.deliver(t) }
+    }
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Directions(m,t,Modifier.weight(1f))
+        if(!must) Quiet(if(m.proof==null) "Add a photo" else "Retake",Modifier.weight(1f).heightIn(min=56.dp),R.drawable.ic_camera,!m.busy,snap)
+    }
+    if(must) Big("Take a photo at the door",busy=m.busy,tap=snap) else Slide("Slide when delivered",m.busy){ m.deliver(t) }
 }
 @Composable private fun Delivered(m:Store,t:Trip,next:()->Unit){
     val touch=LocalHapticFeedback.current
-    LaunchedEffect(Unit){ touch.performHapticFeedback(HapticFeedbackType.LongPress) }
+    LaunchedEffect(Unit){ touch.performHapticFeedback(HapticFeedbackType.Confirm) }
     Page({ Big("Find the next order",tap=next) }){
         Tick()
         Title("Delivered","Nice work. The customer can no longer see your location.")
         Column {
             Text("You earned",color=palette.muted)
-            Text(rm(t.pay),style=Type.display)
+            Money(t.pay,style=Type.display)
         }
-        Row { Text("Cash you collected",Modifier.weight(1f));Text(rm(t.total),style=Type.strong) }
+        if(t.cash>0) Row { Text("Cash you collected",Modifier.weight(1f));Money(t.cash,style=Type.strong) }
         HorizontalDivider()
         Party(m,t)
+        Report(m.api,t.id,people(m,t))
     }
 }

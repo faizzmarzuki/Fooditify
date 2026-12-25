@@ -34,20 +34,21 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
     catch(e:CancellationException){ throw e }
     catch(_:Exception){ "Couldn’t reach Foodify. Check your signal and try again." }
 
-/** Everyone else on an order: call or chat while it is live, then stars. Reports work at any time. */
-@Composable fun Together(api:Api,id:String,me:String,status:String,people:List<Person>,rated:Map<String,Int>,messages:Int){
+/** Everyone else on an order: call or chat while it is live, then stars. */
+@Composable fun Together(api:Api,id:String,me:String,status:String,people:List<Person>,rated:Map<String,Int>,messages:Int,
+    /** False when the page puts [Report] last itself. */
+    report:Boolean=true){
     if(people.isEmpty()) return
     val live=status!="Completed" && status!="Cancelled"
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var chat by rememberSaveable(id){ mutableStateOf(false) }
     var read by rememberSaveable(id){ mutableIntStateOf(0) }
-    var report by rememberSaveable(id){ mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var given by remember(rated){ mutableStateOf(rated) }
     LaunchedEffect(chat,messages){ if(chat) read=messages }
     Column(verticalArrangement=Arrangement.spacedBy(16.dp)){
-        people.forEach { p->
+        people.forEachIndexed { n,p->
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.size(48.dp).background(if(p.who=="rider") Mango else palette.fill,CircleShape),Alignment.Center){ Glyph(p.icon,if(p.who=="rider") OnMango else palette.ink) }
@@ -58,24 +59,32 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
                     if(live && p.phone!="") Tool(R.drawable.ic_call,"Call ${p.name}"){
                         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+p.phone))) }.onFailure { problem="This device can’t make calls." }
                     }
+                    // One chat for everyone on the order.
+                    if(live && n==0) Tool(R.drawable.ic_chat,(if(people.size>1) "Chat with everyone on this order" else "Chat with ${p.name}")+if(messages>read) ", ${messages-read} new" else "",
+                        count=messages-read){ chat=true }
                 }
-                if(status=="Completed") Stars(given[p.who]?:0,{ "$it stars for ${p.name}" }){ n->
+                if(status=="Completed") Stars(given[p.who]?:0,{ "$it stars for ${p.name}" }){ stars->
                     val before=given
-                    given=given+(p.who to n)
-                    scope.launch { problem=api.attempt("rate"){ put("id",id);put("who",p.who);put("stars",n) }?.also { given=before } }
+                    given=given+(p.who to stars)
+                    scope.launch { problem=api.attempt("rate"){ put("id",id);put("who",p.who);put("stars",stars) }?.also { given=before } }
                 }
             }
         }
-        // One chat for everyone on the order.
-        if(live) Quiet(if(messages>read) "Chat · ${messages-read} new" else "Chat",Modifier.fillMaxWidth(),R.drawable.ic_chat){ chat=true }
         Problem(problem)
-        Item(R.drawable.ic_flag,"Report a problem"){ report=true }
+        if(report) Report(api,id,people)
     }
     if(chat && live) Chat(api,id,me,people){ chat=false }
-    if(report) Report(api,id,people){ report=false }
+}
+/** Tells Foodify about someone on an order, at any time. It goes last on a page. */
+@Composable fun Report(api:Api,id:String,people:List<Person>){
+    var open by rememberSaveable(id){ mutableStateOf(false) }
+    if(people.isEmpty()) return
+    Plain("Report a problem"){ open=true }
+    if(open) Reporting(api,id,people){ open=false }
 }
 
-@Composable private fun Chat(api:Api,id:String,me:String,people:List<Person>,close:()->Unit){
+/** Everyone on an order reads and writes here while it is live. */
+@Composable fun Chat(api:Api,id:String,me:String,people:List<Person>,close:()->Unit){
     val scope=rememberCoroutineScope()
     var said by remember { mutableStateOf<List<Said>?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
@@ -110,7 +119,7 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
             }
             Column(Modifier.padding(16.dp,8.dp)){
                 Problem(problem)
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Box(Modifier.weight(1f)){ Entry("Message",text,lines=4){ text=it.take(500) } }
                     val ready=text.isNotBlank() && !busy
                     FilledIconButton({
@@ -132,7 +141,7 @@ private suspend fun Api.attempt(path:String,body:JsonObjectBuilder.()->Unit):Str
         Text(s.text,Modifier.widthIn(max=300.dp).background(if(mine) palette.ink else palette.fill,Round).padding(14.dp,10.dp),color=if(mine) palette.surface else palette.ink)
     }
 }
-@Composable private fun Report(api:Api,id:String,people:List<Person>,close:()->Unit){
+@Composable private fun Reporting(api:Api,id:String,people:List<Person>,close:()->Unit){
     val scope=rememberCoroutineScope()
     var who by rememberSaveable { mutableStateOf(people.first().who) }
     var text by rememberSaveable { mutableStateOf("") }

@@ -2,7 +2,7 @@
     <!-- The map library asks for these. This app never reads the phone's location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"/>
-    <application android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:label="Foodify Shop" android:theme="@style/Theme.Foodify">
+    <application android:enableOnBackInvokedCallback="true" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:label="Foodify Shop" android:theme="@style/Theme.Foodify">
         <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
